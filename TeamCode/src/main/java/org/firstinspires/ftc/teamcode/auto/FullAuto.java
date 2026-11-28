@@ -1,7 +1,6 @@
 package org.firstinspires.ftc.teamcode.auto;
 
 import com.pedropathing.api.Paths;
-
 import com.pedropathing.api.PoseFactory;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
@@ -14,8 +13,11 @@ import static com.pedropathing.ivy.groups.Groups.sequential;
 import static com.pedropathing.ivy.pedro.PedroCommands.follow;
 
 import com.qualcomm.hardware.limelightvision.LLResult;
+import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
@@ -38,13 +40,11 @@ public class FullAuto extends LinearOpMode {
     /** Amount of shots that should be shot */
     private static final int SHOTS = 4;
     /** How long to wait for shooting until we abandon it. */
-    private static final double SHOOT_TIMEOUT_SEC = 7.0;
-
-    private static final double SHOT_STALL_SEC = 3.0;
+    private static final double SHOOT_TIMEOUT_SEC = 9.0;
 
     private static final double FAR_FLYWHEEL_RPM = Constants.FLYWHEEL_DEFAULT_RPM;
 
-    private static final double TURRET_SEARCH_ANGLE_DEG = 180.0;
+    private static final double TURRET_SEARCH_ANGLE_DEG = -180.0;
     private static final double TURRET_LOCK_TIMEOUT_SEC = 1.5;
     private static final double TURRET_SETTLE_MS = 300;
 
@@ -65,6 +65,7 @@ public class FullAuto extends LinearOpMode {
     private boolean intakeOn = false;
     private boolean turretTrackingOn = true;
     private int shotsAtStart = 0;
+    private double lastShotProgressSec = 0.0;
     private boolean routineAtPath7 = false;
     private boolean failsafeTriggered = false;
 
@@ -74,7 +75,7 @@ public class FullAuto extends LinearOpMode {
     public Command autoRoutine() {
         return sequential(
                 // shoot the preloaded balls before moving
-                lockOnAndShoot(SHOTS),
+                lockOnAndShoot(SHOTS, TurretTracker.positionToAngle(Constants.TURRET_HOLD_POSITION)),
 
                 // path 1, then drop the wedge
                 follow(follower, path1()),
@@ -84,9 +85,11 @@ public class FullAuto extends LinearOpMode {
                 instant(() -> intakeOn = true),
                 follow(follower, path2()),
 
+                waitMs(1_500),
+
                 // path 3: wedge back up and intake off
-                wedge(true),
                 follow(follower, path3()),
+                wedge(true),
                 instant(() -> intakeOn = false),
 
                 // path 4: the robot ends up backwards, so swing the turret around to find the hive while driving, then shoot
@@ -95,24 +98,28 @@ public class FullAuto extends LinearOpMode {
                     startTurretSearch();
                 }),
                 follow(follower, path4()),
-                lockOnAndShoot(SHOTS),
-
-                // path 5, drop the wedge, path 6 with the intake running for a bit
-                follow(follower, path5()),
-                wedge(false),
+                waitForArrival(point4, 4.0, 3.0),
                 instant(() -> intakeOn = true),
-                follow(follower, path6()),
-                waitMs(INTAKE_DWELL_MS),
-
-                // stop the intake and shoot (the shoot sequence runs the intake itself as needed)
+                lockOnAndShoot(SHOTS, turretSearchAngleDeg),
                 instant(() -> intakeOn = false),
-                lockOnAndShoot(SHOTS),
 
-                // back to path 5, wedge up, then park with path 7
+                // path 5: wait until actually at point5 before dropping wedge / intaking
                 follow(follower, path5()),
-                wedge(true),
-                instant(() -> routineAtPath7 = true),
-                follow(follower, path7())
+                waitForArrival(point5, 1.5, 2.0),
+                wedge(false),
+//                instant(() -> intakeOn = true),
+                follow(follower, path6())
+//                waitMs(INTAKE_DWELL_MS),
+//
+//                // stop the intake and shoot (the shoot sequence runs the intake itself as needed)
+//                instant(() -> intakeOn = false),
+//                lockOnAndShoot(SHOTS, turretSearchAngleDeg),
+//
+//                // back to path 5, wedge up, then park with path 7
+//                follow(follower, path5()),
+//                wedge(true),
+//                instant(() -> routineAtPath7 = true),
+//                follow(follower, path7())
         );
     }
 
@@ -132,40 +139,46 @@ public class FullAuto extends LinearOpMode {
     }
 
     @SuppressWarnings("SameParameterValue")
-    private Command lockOnAndShoot(int count) {
+    private Command lockOnAndShoot(int count, double startAngleDeg) {
         return sequential(
+                instant(() -> { if (!turretTrackingOn) startTurretTracking(startAngleDeg); }),
                 waitUntilOrTimeout(() -> turretTracker.getState() == TurretTracker.State.TRACKING, TURRET_LOCK_TIMEOUT_SEC),
                 waitMs(TURRET_SETTLE_MS),
                 shoot(count)
         );
     }
 
+    private Command waitForArrival(Pose target, double tolerance, double timeoutSeconds) {
+        return waitUntilOrTimeout(() -> {
+            Pose current = follower.pose();
+            return Math.hypot(current.x() - target.x(), current.y() - target.y()) < tolerance;
+        }, timeoutSeconds);
+    }
+
     private Command shoot(int count) {
-        final double[] lastProgressSec = new double[1];
-        final int[] lastShots = new int[1];
         return sequential(
                 instant(() -> {
                     shotsAtStart = shootSequence.getShots();
-                    lastShots[0] = shotsAtStart;
-                    lastProgressSec[0] = autoTimer.seconds();
                     shootRequested = true;
+                    lastShotProgressSec = autoTimer.seconds();
                 }),
-                waitUntilOrTimeout(() -> {
-                    int shots = shootSequence.getShots();
-                    if (shots != lastShots[0]) {
-                        lastShots[0] = shots;
-                        lastProgressSec[0] = autoTimer.seconds();
-                    }
-                    return shots - shotsAtStart >= count
-                            || autoTimer.seconds() - lastProgressSec[0] >= SHOT_STALL_SEC;
-                }, SHOOT_TIMEOUT_SEC),
-                instant(() -> shootRequested = false)
+
+                waitUntilOrTimeout(() -> shootSequence.getShots() - shotsAtStart >= count, SHOOT_TIMEOUT_SEC),
+
+                instant(() -> {
+                    shootRequested = false;
+                    turretTrackingOn = false;
+                })
         );
     }
 
-    private void startTurretSearch() {
+    private void startTurretTracking(double startAngleDeg) {
         turretTrackingOn = true;
-        turretTracker = new TurretTracker(TurretTracker.angleToPosition(turretSearchAngleDeg));
+        turretTracker = new TurretTracker(TurretTracker.angleToPosition(startAngleDeg));
+    }
+
+    private void startTurretSearch() {
+        startTurretTracking(TurretTracker.positionToAngle(Constants.TURRET_HOLD_POSITION));
     }
 
     @Override
@@ -173,7 +186,16 @@ public class FullAuto extends LinearOpMode {
         Scheduler.reset();
         try {
             robot.init(hardwareMap);
+            for (LynxModule hub : hardwareMap.getAll(LynxModule.class)) {
+                hub.setBulkCachingMode(LynxModule.BulkCachingMode.AUTO);
+            }
+            telemetry.setMsTransmissionInterval(100);
             follower = org.firstinspires.ftc.teamcode.pedro.Constants.create(hardwareMap);
+
+            for (String name : new String[]{"leftFront", "rightFront", "leftBack", "rightBack"}) {
+                hardwareMap.get(DcMotorEx.class, name)
+                        .setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+            }
 
             robot.setFlowerWedgePosition(Constants.FLOWER_WEDGE_UP);
             robot.setTurretPosition(Constants.TURRET_HOLD_POSITION);
@@ -220,8 +242,16 @@ public class FullAuto extends LinearOpMode {
 
                 telemetry.addData("Time(s)", String.format(Locale.US, "%.1f", nowSec));
                 if (failsafeTriggered) telemetry.addLine("!! FAILSAFE ACTIVATED !!");
-                telemetry.addData("Shots", shootSequence.getShots());
+                telemetry.addData("Shots", "%d (start %d)", shootSequence.getShots(), shotsAtStart);
+                telemetry.addData("Shoot req / intakeOn", "%b / %b", shootRequested, intakeOn);
                 telemetry.addData("Shoot state", shootSequence.getState());
+                telemetry.addData("Ball at uptake / pending", "%b / %b",
+                        robot.isBallAtUptake(), shootSequence.isBallPending());
+                telemetry.addData("Turret Angle", turretTracker.getCommandedAngleDeg());
+                telemetry.addData("Turret Aim", turretTracker.getAimAngleDeg());
+                telemetry.addData("Turret Min", turretTracker.getMinAngleDeg());
+                telemetry.addData("Turret Max", turretTracker.getMaxAngleDeg());
+                telemetry.addData("Sec since shot progress", String.format(Locale.US, "%.2f", nowSec - lastShotProgressSec));
                 telemetry.addData("Turret", turretTracker.getState());
                 telemetry.addData("x", follower.pose().x());
                 telemetry.addData("y", follower.pose().y());
@@ -311,29 +341,28 @@ public class FullAuto extends LinearOpMode {
         }
         robot.setIntakePower(intakePower);
     }
-    
+
     private Pose pose(double x, double y, double headingDegrees, boolean red) {
         return red
                 ? poseFactory.of(144 - x, 144 - y, AngleUnit.normalizeDegrees(headingDegrees + 180))
                 : poseFactory.of(x, y, headingDegrees);
     }
-    
+
     private void buildPoses(boolean red) {
         start = pose(83.2372, 132.6357, -90, red);
         point1 = pose(117.8534, 94.2833, 0, red);
-        point2Start = pose(117.8534, 94.2833, 0, red);
-        point2 = pose(132.6663, 94.3124, 0, red);
-        point3 = pose(118.1094, 94.3457, 0, red);
-        point3Start = pose(132.6663, 94.3124, 0, red);
-        point3 = pose(118.1094, 94.3457, 0, red);
-        point4Start = pose(118.1094, 94.3457, 0, red);
+        point2Start = point1;
+        point2 = pose(127.67, 94.3124, 0, red);
+        point3Start = point2;
+        point3 = pose(118.11, 94.3457, 0, red);
+        point4Start = point3;
         point4 = pose(94.4022, 11.6843, -90, red);
         point4Control1 = pose(137.629, 63.8705, 0, red);
-        point5Start = pose(94.4022, 11.6843, -90, red);
-        point5 = pose(94.4163, 24.375, -90, red);
-        point6Start = pose(94.4163, 24.375, -90, red);
-        point6 = pose(94.434, 11.8336, -90, red);
-        point7Start = pose(94.434, 11.8336, -90, red);
+        point5Start = point4;
+        point5 = pose(94.4163, 22.375, -90, red);
+        point6Start = point5;
+        point6 = pose(94.434, 13.8336, -90, red);
+        point7Start = point6;
         point7 = pose(132.924, 21.2809, 180, red);
         turretSearchAngleDeg = TURRET_SEARCH_ANGLE_DEG;
         //turretSearchAngleDeg = red ? -TURRET_SEARCH_ANGLE_DEG : TURRET_SEARCH_ANGLE_DEG;
