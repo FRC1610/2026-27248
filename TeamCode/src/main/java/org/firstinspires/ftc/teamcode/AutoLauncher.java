@@ -237,7 +237,8 @@ public class AutoLauncher {
 
         if (shootLog != null) {
             shootLog.update(nowSec, sequence, state, aimed, beamBlocked, flywheelRpm, actualRpm,
-                    robot.getUptakeRpm(), intakePower, Double.NaN);
+                    robot.getUptakeRpm(), intakePower, robot.getBatteryVolts(),
+                    robot.getFlywheelPidfScale());
         }
         if (result != Result.RUNNING) {
             stopFeed();

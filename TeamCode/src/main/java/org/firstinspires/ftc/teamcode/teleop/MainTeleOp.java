@@ -6,7 +6,6 @@ import com.qualcomm.hardware.limelightvision.LLResult;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.PIDFCoefficients;
-import com.qualcomm.robotcore.hardware.VoltageSensor;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
@@ -55,7 +54,6 @@ public class MainTeleOp extends LinearOpMode {
                 robot.updatePinpoint();
                 robot.setPinpointHeading(handoff.pinpointHeadingRad);
             }
-            VoltageSensor battery = hardwareMap.voltageSensor.iterator().next();
             // Flower wedge starts UP, or at the UP/DOWN preset autonomous left it in; moves when
             // INIT is pressed.
             boolean wedgeUp = handoff == null || handoff.flowerWedgeUp;
@@ -98,12 +96,8 @@ public class MainTeleOp extends LinearOpMode {
             boolean dpadRightPreviouslyPressed = false;
             boolean dpadLeftPreviouslyPressed = false;
             LaunchSequence launchSequence = new LaunchSequence(robot.isBallAtUptake());
-            // Flywheel PIDF currently on the motor (RobotHardware.init applied Constants), so a
-            // Panels edit (or Panels values kept from an earlier run) is applied below.
-            double appliedP = Constants.FLYWHEEL_PIDF_P;
-            double appliedI = Constants.FLYWHEEL_PIDF_I;
-            double appliedD = Constants.FLYWHEEL_PIDF_D;
-            double appliedF = Constants.FLYWHEEL_PIDF_F;
+            // Flywheel PIDF: robot.setFlywheelRpm() applies the ShootTuning gains (Panels edits
+            // included), compensated for battery voltage.
 
             // CSV logs in /sdcard/FIRST/data/: main_<time>.csv (every loop), plus
             // shoot_events_<time>.csv and shots_<time>.csv (ShootLog: shoot-sequence steps and
@@ -127,9 +121,10 @@ public class MainTeleOp extends LinearOpMode {
                 log = null;
                 logPath = "LOG FAILED: " + e.getMessage();
             }
-            double volts = battery.getVoltage();
+            // Battery: read by robot.setFlywheelRpm() (about every 0.1 s) for the flywheel
+            // compensation; this loop logs that reading.
+            double volts = Double.NaN;
             double lastFlushSec = 0;
-            long loops = 0;
             // Heading: Pinpoint, with the Control Hub IMU as backup. Both were zeroed at INIT,
             // unless continuing from autonomous: then the heading is autonomous's final heading
             // and the IMU (zeroed at INIT) is lined up to it.
@@ -148,8 +143,6 @@ public class MainTeleOp extends LinearOpMode {
                 double nowSec = loopTimer.seconds();
                 double dtSec = nowSec - lastLoopSec;
                 lastLoopSec = nowSec;
-                loops++;
-                if (loops % 25 == 0) volts = battery.getVoltage();
                 robot.selectAllianceLimelightPipeline();
                 robot.refreshLimelightResult();
                 boolean pinpointRead = robot.updatePinpoint();
@@ -227,18 +220,10 @@ public class MainTeleOp extends LinearOpMode {
                 ShootTuning.FLYWHEEL_RPM = Math.max(0,
                         Math.min(Constants.FLYWHEEL_MAX_RPM, ShootTuning.FLYWHEEL_RPM));
                 double flywheelSetpointRpm = ShootTuning.FLYWHEEL_RPM;
-                // Flywheel PIDF: apply Panels edits as soon as they change.
-                if (ShootTuning.FLYWHEEL_P != appliedP || ShootTuning.FLYWHEEL_I != appliedI
-                        || ShootTuning.FLYWHEEL_D != appliedD
-                        || ShootTuning.FLYWHEEL_F != appliedF) {
-                    appliedP = ShootTuning.FLYWHEEL_P;
-                    appliedI = ShootTuning.FLYWHEEL_I;
-                    appliedD = ShootTuning.FLYWHEEL_D;
-                    appliedF = ShootTuning.FLYWHEEL_F;
-                    robot.setFlywheelPidf(appliedP, appliedI, appliedD, appliedF);
-                }
+                // Also applies Panels gain edits and the battery-voltage compensation.
                 robot.setFlywheelRpm(flywheelOn ? flywheelSetpointRpm : 0);
                 double flywheelRpm = robot.getFlywheelRpm();
+                volts = robot.getBatteryVolts();
 
                 // Turret: while aiming, TurretTracker uses the turret-mounted Limelight's tx plus
                 // Pinpoint heading changes (gamepad2 right stick X = manual). Only a valid, fresh
@@ -392,7 +377,7 @@ public class MainTeleOp extends LinearOpMode {
                 double uptakeRpm = robot.getUptakeRpm();
                 shootLog.update(nowSec, launchSequence, shootState, shootActive, ballPresent,
                         flywheelOn ? flywheelSetpointRpm : 0, flywheelRpm, uptakeRpm,
-                        intakePower, volts);
+                        intakePower, volts, robot.getFlywheelPidfScale());
 
                 // Flower wedge (gamepad2): Y toggles between the up and down presets.
                 if (gamepad2.y && !yPreviouslyPressed) {
@@ -468,7 +453,8 @@ public class MainTeleOp extends LinearOpMode {
                 panels.addData("Flywheel selected (RPM)", (double) Math.round(flywheelSetpointRpm));
                 PIDFCoefficients pidf = robot.getFlywheelPidf();
                 panels.addData("Flywheel PIDF", String.format(Locale.US,
-                        "P %.2f I %.2f D %.2f F %.2f", pidf.p, pidf.i, pidf.d, pidf.f));
+                        "P %.2f I %.2f D %.2f F %.2f (x%.3f battery)", pidf.p, pidf.i, pidf.d,
+                        pidf.f, robot.getFlywheelPidfScale()));
                 panels.addData("Target distance (in)", targetDistanceIn);
                 panels.addData("Shoot active", shootActive ? 1.0 : 0.0);
                 panels.addData("Shoot state", String.valueOf(shootState));
@@ -525,6 +511,8 @@ public class MainTeleOp extends LinearOpMode {
                 panels.addData("Turret angle cmd (deg)", turretTracker.getCommandedAngleDeg());
                 addPanelsVision(panels, vision);
                 panels.addData("Battery (V)", volts);
+                panels.addData("Battery filtered (V)", robot.getFilteredBatteryVolts());
+                panels.addData("Flywheel PIDF scale", robot.getFlywheelPidfScale());
                 panels.addData("Log", logPath);
                 panels.update();
                 idle();

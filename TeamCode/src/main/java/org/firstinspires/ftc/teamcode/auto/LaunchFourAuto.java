@@ -62,8 +62,8 @@ public class LaunchFourAuto extends LinearOpMode {
             robot.init(hardwareMap);
             robot.setFlowerWedgePosition(Constants.FLOWER_WEDGE_UP);
             robot.setTurretPosition(Constants.TURRET_HOLD_POSITION);
-            robot.setFlywheelPidf(ShootTuning.FLYWHEEL_P, ShootTuning.FLYWHEEL_I,
-                    ShootTuning.FLYWHEEL_D, ShootTuning.FLYWHEEL_F);
+            // Flywheel PIDF (ShootTuning gains, battery compensated) is applied by
+            // robot.setFlywheelRpm().
 
             while (opModeInInit()) {
                 robot.selectAllianceLimelightPipeline();

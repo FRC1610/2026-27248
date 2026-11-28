@@ -111,7 +111,7 @@ public class ShootLog {
                     + "rpm_at_feed,rpm_at_contact,contact_underspeed_rpm,min_rpm,max_drop_rpm,"
                     + "recovery_s,load_next_s,nudges,unjams,"
                     + "feed_pct,ready_tol_rpm,feed_delay_s,load_delay_s,load_pct,"
-                    + "pidf\n");
+                    + "pidf,battery_v,pidf_scale\n");
             event(0, "PARAMS", "", ShootTuning.snapshot(), 0, 0, 0, 0, 0, Double.NaN);
         } catch (IOException e) {
             error = e.getMessage();
@@ -124,10 +124,13 @@ public class ShootLog {
      * Records one loop.
      *
      * @param setpointRpm commanded flywheel RPM (0 when off)
+     * @param volts       battery voltage (NaN if unknown)
+     * @param pidfScale   flywheel PIDF battery-compensation multiplier in use
      */
     public void update(double nowSec, LaunchSequence seq, LaunchSequence.State state,
                        boolean shootActive, boolean beamBlocked, double setpointRpm,
-                       double actualRpm, double uptakeRpm, double intakePower, double volts) {
+                       double actualRpm, double uptakeRpm, double intakePower, double volts,
+                       double pidfScale) {
         double underspeed = setpointRpm > 0 ? setpointRpm - actualRpm : 0;
         String st = String.valueOf(state);
 
@@ -253,7 +256,8 @@ public class ShootLog {
             shotNextStagedSec = beamBlocked ? nowSec : Double.NaN;
             shotNudges = Double.isNaN(feedStartSec) ? 0 : seq.getNudges() - nudgesAtStart;
             shotUnjams = Double.isNaN(feedStartSec) ? 0 : seq.getUnjams() - unjamsAtStart;
-            shotParams = String.format(Locale.US, "%s,%s,%s,%s,%s,P%s I%s D%s F%s",
+            // pidf = the ShootTuning (base) gains; the hub runs them times pidf_scale.
+            shotParams = String.format(Locale.US, "%s,%s,%s,%s,%s,P%s I%s D%s F%s,%.2f,%.3f",
                     ShootTuning.format(ShootTuning.UPTAKE_FEED_PERCENT),
                     ShootTuning.format(ShootTuning.SHOOT_READY_TOLERANCE_RPM),
                     ShootTuning.format(ShootTuning.FEED_DELAY_AFTER_READY_SEC),
@@ -262,7 +266,7 @@ public class ShootLog {
                     ShootTuning.format(ShootTuning.FLYWHEEL_P),
                     ShootTuning.format(ShootTuning.FLYWHEEL_I),
                     ShootTuning.format(ShootTuning.FLYWHEEL_D),
-                    ShootTuning.format(ShootTuning.FLYWHEEL_F));
+                    ShootTuning.format(ShootTuning.FLYWHEEL_F), volts, pidfScale);
             lastIntervalSec = shotIntervalSec;
             lastFeedToShotSec = shotFeedToShotSec;
             resetBall();

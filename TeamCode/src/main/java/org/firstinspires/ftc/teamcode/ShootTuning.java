@@ -30,6 +30,10 @@ public final class ShootTuning {
     public static double FLYWHEEL_I = Constants.FLYWHEEL_PIDF_I;
     public static double FLYWHEEL_D = Constants.FLYWHEEL_PIDF_D;
     public static double FLYWHEEL_F = Constants.FLYWHEEL_PIDF_F;
+    /** Battery-voltage compensation of the gains above (FlywheelVoltageComp). */
+    public static boolean VOLTAGE_COMP_ENABLED = Constants.FLYWHEEL_VOLTAGE_COMP_ENABLED;
+    /** Battery voltage the gains above are correct for. */
+    public static double NOMINAL_VOLTS = Constants.FLYWHEEL_NOMINAL_VOLTS;
 
     // ---- Uptake / intake speeds ----
     /** Uptake speed (% of UPTAKE_MAX_RPM) while feeding a ball to the flywheel. */
@@ -80,6 +84,8 @@ public final class ShootTuning {
         m.put("FLYWHEEL_I", FLYWHEEL_I);
         m.put("FLYWHEEL_D", FLYWHEEL_D);
         m.put("FLYWHEEL_F", FLYWHEEL_F);
+        m.put("VOLTAGE_COMP_ENABLED", VOLTAGE_COMP_ENABLED ? 1.0 : 0.0);
+        m.put("NOMINAL_VOLTS", NOMINAL_VOLTS);
         m.put("UPTAKE_FEED_PERCENT", UPTAKE_FEED_PERCENT);
         m.put("UPTAKE_LOAD_PERCENT", UPTAKE_LOAD_PERCENT);
         m.put("SHOOT_INTAKE_POWER", SHOOT_INTAKE_POWER);
@@ -110,6 +116,8 @@ public final class ShootTuning {
         m.put("FLYWHEEL_I", Constants.FLYWHEEL_PIDF_I);
         m.put("FLYWHEEL_D", Constants.FLYWHEEL_PIDF_D);
         m.put("FLYWHEEL_F", Constants.FLYWHEEL_PIDF_F);
+        m.put("VOLTAGE_COMP_ENABLED", Constants.FLYWHEEL_VOLTAGE_COMP_ENABLED ? 1.0 : 0.0);
+        m.put("NOMINAL_VOLTS", Constants.FLYWHEEL_NOMINAL_VOLTS);
         m.put("UPTAKE_FEED_PERCENT", Constants.UPTAKE_DEFAULT_SPEED_PERCENT);
         m.put("UPTAKE_LOAD_PERCENT", Constants.UPTAKE_LOAD_SPEED_PERCENT);
         m.put("SHOOT_INTAKE_POWER", Constants.SHOOT_INTAKE_POWER);

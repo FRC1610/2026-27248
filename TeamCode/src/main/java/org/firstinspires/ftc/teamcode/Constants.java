@@ -66,6 +66,29 @@ public final class Constants {
     public static final double FLYWHEEL_PIDF_D = 0.0;
     public static final double FLYWHEEL_PIDF_F = 22.5;
 
+    // ---- Flywheel battery-voltage compensation (FlywheelVoltageComp, RobotHardware) ----
+    /**
+     * true = the flywheel PIDF gains are multiplied by FLYWHEEL_NOMINAL_VOLTS / battery volts,
+     * so the flywheel holds the same speed on fresh and used batteries (editable in Panels).
+     */
+    public static final boolean FLYWHEEL_VOLTAGE_COMP_ENABLED = true;
+    /**
+     * Battery voltage the PIDF gains above are correct for. 11.7 V: in the 2026-11-28 logs the
+     * steady-state error with F 22.5 crossed zero between 11.5 and 12.0 V.
+     */
+    public static final double FLYWHEEL_NOMINAL_VOLTS = 11.7;
+    /** Low-pass time constant (s) for the battery reading used for compensation. */
+    public static final double FLYWHEEL_VOLTAGE_FILTER_SEC = 0.75;
+    /** Battery is read at most this often (s); each read is a separate hub command. */
+    public static final double FLYWHEEL_VOLTAGE_SAMPLE_SEC = 0.1;
+    /** New compensated gains are sent to the hub at most this often (s)... */
+    public static final double FLYWHEEL_PIDF_UPDATE_MIN_SEC = 0.25;
+    /** ...and only when the gain multiplier changed by more than this (fraction). */
+    public static final double FLYWHEEL_PIDF_MIN_SCALE_CHANGE = 0.01;
+    /** Limits on the gain multiplier (0.85 = 13.8 V, 1.35 = 8.7 V at 11.7 V nominal). */
+    public static final double FLYWHEEL_PIDF_SCALE_MIN = 0.85;
+    public static final double FLYWHEEL_PIDF_SCALE_MAX = 1.35;
+
     // ---- Uptake (values from the original TestMode) ----
     public static final double UPTAKE_TICKS_PER_REV = 103.6;
     public static final double UPTAKE_MAX_RPM = 1620.0;

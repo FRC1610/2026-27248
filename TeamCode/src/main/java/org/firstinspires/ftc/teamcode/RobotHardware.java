@@ -15,6 +15,7 @@ import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 import com.qualcomm.robotcore.hardware.PwmControl;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.hardware.ServoImplEx;
+import com.qualcomm.robotcore.hardware.VoltageSensor;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
@@ -46,6 +47,15 @@ public class RobotHardware {
     private PIDFCoefficients flywheelPidf;
     /** Last flywheel setpoint passed to setFlywheelRpm (0 = off). */
     private double flywheelTargetRpm = 0;
+    // Flywheel battery-voltage compensation (updateFlywheelPidf).
+    private VoltageSensor battery;
+    private final FlywheelVoltageComp voltageComp = new FlywheelVoltageComp();
+    /** ShootTuning gains (P, I, D, F) last sent, before the voltage multiplier. */
+    private final double[] basePidf = {Double.NaN, Double.NaN, Double.NaN, Double.NaN};
+    private double flywheelPidfScale = 1.0;
+    private double lastBatteryVolts = Double.NaN;
+    private long lastVoltageNanos = 0;
+    private long lastPidfNanos = 0;
     private DigitalChannel allianceToggle;
     private DigitalChannel startPositionToggle;
     private DigitalChannel indexBeam1;
@@ -97,6 +107,10 @@ public class RobotHardware {
                     Constants.FLYWHEEL_PIDF_I, Constants.FLYWHEEL_PIDF_D, Constants.FLYWHEEL_PIDF_F);
         }
         flywheelPidf = flywheel.getPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER);
+        // Battery voltage for the flywheel PIDF compensation; applied on the first
+        // setFlywheelRpm() call.
+        battery = hardwareMap.voltageSensor.iterator().hasNext()
+                ? hardwareMap.voltageSensor.iterator().next() : null;
 
         // Flower wedge servos are mounted opposite each other on the same mechanism, so the
         // right one is reversed: one shared position turns them in opposite directions.
@@ -274,8 +288,13 @@ public class RobotHardware {
         return uptake.getVelocity() * 60.0 / Constants.UPTAKE_TICKS_PER_REV;
     }
 
-    /** Closed-loop flywheel speed in motor/flywheel RPM, clipped to [0, FLYWHEEL_MAX_RPM]. */
+    /**
+     * Closed-loop flywheel speed in motor/flywheel RPM, clipped to [0, FLYWHEEL_MAX_RPM]. Call
+     * every loop: it also keeps the flywheel PIDF compensated for battery voltage (and applies
+     * Panels edits of the ShootTuning gains).
+     */
     public void setFlywheelRpm(double rpm) {
+        updateFlywheelPidf();
         double target = clip(rpm, 0, Constants.FLYWHEEL_MAX_RPM);
         flywheelTargetRpm = target;
         if (target == 0) {
@@ -358,10 +377,76 @@ public class RobotHardware {
         return flywheelPidf;
     }
 
-    /** Applies new flywheel velocity PIDF gains (hub units) and re-reads the active gains. */
+    /**
+     * Applies new flywheel velocity PIDF gains (hub units) as-is and re-reads the active gains.
+     * Note: setFlywheelRpm() re-applies the ShootTuning gains (voltage compensated) when the
+     * battery voltage or those gains change.
+     */
     public void setFlywheelPidf(double p, double i, double d, double f) {
         flywheel.setVelocityPIDFCoefficients(p, i, d, f);
         flywheelPidf = flywheel.getPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER);
+    }
+
+    /**
+     * Keeps the hub's flywheel PIDF at the ShootTuning gains times
+     * NOMINAL_VOLTS / filtered battery volts (FlywheelVoltageComp). Reads the battery at most
+     * every FLYWHEEL_VOLTAGE_SAMPLE_SEC; sends new gains when the ShootTuning gains change (right
+     * away) or the multiplier moves more than FLYWHEEL_PIDF_MIN_SCALE_CHANGE (at most every
+     * FLYWHEEL_PIDF_UPDATE_MIN_SEC). Does nothing if FLYWHEEL_USE_TUNED_PIDF is false.
+     */
+    private void updateFlywheelPidf() {
+        if (!Constants.FLYWHEEL_USE_TUNED_PIDF || flywheel == null) return;
+        long now = System.nanoTime();
+        if (battery != null && (lastVoltageNanos == 0
+                || now - lastVoltageNanos >= Constants.FLYWHEEL_VOLTAGE_SAMPLE_SEC * 1e9)) {
+            double dtSec = lastVoltageNanos == 0 ? 0 : (now - lastVoltageNanos) / 1e9;
+            try {
+                lastBatteryVolts = battery.getVoltage();
+            } catch (RuntimeException e) {
+                lastBatteryVolts = Double.NaN;
+            }
+            voltageComp.addSample(lastBatteryVolts, dtSec);
+            lastVoltageNanos = now;
+        }
+        double scale = ShootTuning.VOLTAGE_COMP_ENABLED
+                ? FlywheelVoltageComp.scale(ShootTuning.NOMINAL_VOLTS,
+                voltageComp.getFilteredVolts())
+                : 1.0;
+        boolean gainsChanged = ShootTuning.FLYWHEEL_P != basePidf[0]
+                || ShootTuning.FLYWHEEL_I != basePidf[1]
+                || ShootTuning.FLYWHEEL_D != basePidf[2]
+                || ShootTuning.FLYWHEEL_F != basePidf[3];
+        boolean scaleChanged = Math.abs(scale - flywheelPidfScale)
+                > Constants.FLYWHEEL_PIDF_MIN_SCALE_CHANGE;
+        boolean due = now - lastPidfNanos >= Constants.FLYWHEEL_PIDF_UPDATE_MIN_SEC * 1e9;
+        if (!gainsChanged && !(scaleChanged && due)) return;
+        basePidf[0] = ShootTuning.FLYWHEEL_P;
+        basePidf[1] = ShootTuning.FLYWHEEL_I;
+        basePidf[2] = ShootTuning.FLYWHEEL_D;
+        basePidf[3] = ShootTuning.FLYWHEEL_F;
+        flywheelPidfScale = scale;
+        lastPidfNanos = now;
+        // setVelocityPIDFCoefficients selects the PIDF algorithm (as tuned). No read-back (saves
+        // a hub command); getFlywheelPidf() reports what was sent.
+        double p = basePidf[0] * scale, i = basePidf[1] * scale;
+        double d = basePidf[2] * scale, f = basePidf[3] * scale;
+        flywheel.setVelocityPIDFCoefficients(p, i, d, f);
+        flywheelPidf = new PIDFCoefficients(p, i, d, f);
+    }
+
+    /** Last battery reading (V), taken by setFlywheelRpm(); NaN before the first. */
+    public double getBatteryVolts() {
+        return lastBatteryVolts;
+    }
+
+    /** Filtered battery voltage used for the flywheel compensation (V). */
+    public double getFilteredBatteryVolts() {
+        return voltageComp.getFilteredVolts();
+    }
+
+    /** Current flywheel PIDF multiplier (NOMINAL_VOLTS / filtered volts; 1 = uncompensated). */
+    public double getFlywheelPidfScale() {
+        return flywheelPidfScale;
     }
 
     public double getFlywheelRpm() {
