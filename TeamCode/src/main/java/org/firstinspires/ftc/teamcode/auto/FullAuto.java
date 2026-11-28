@@ -12,6 +12,7 @@ import static com.pedropathing.ivy.commands.Commands.*;
 import static com.pedropathing.ivy.groups.Groups.sequential;
 import static com.pedropathing.ivy.pedro.PedroCommands.follow;
 
+import com.qualcomm.hardware.limelightvision.LLResult;
 import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
@@ -38,7 +39,12 @@ import java.util.Locale;
 import java.util.function.BooleanSupplier;
 
 /**
- * Full autonomous with Pedro paths. Both launches use {@link AutoLauncher} (turret swing, aim,
+ * Autonomous, routine picked from the alliance and start-position switches (shown during INIT):
+ * PRIMARY (Blue Scoring, Red Audience; the hive is already tipped up) runs the path routine
+ * below; SECONDARY (Blue Audience, Red Scoring) waits until the Limelight sees a valid target,
+ * then launches the preloaded balls, without driving (see {@link AutoMode}).
+ *
+ * <p>PRIMARY: full autonomous with Pedro paths. Both launches use {@link AutoLauncher} (turret swing, aim,
  * the same LaunchSequence as Main 2026; ends early if the robot runs out of balls):
  * <ol>
  *   <li>Launch 1, turret FORWARD: the preloaded balls, before moving.
@@ -107,6 +113,11 @@ public class FullAuto extends LinearOpMode {
     private boolean possessionClear = true;
     private boolean routineAtPath7 = false;
     private boolean failsafeTriggered = false;
+    /** Routine chosen at START from the alliance and start-position switches. */
+    private AutoMode autoMode = AutoMode.PRIMARY;
+    /** SECONDARY: waiting for the Limelight to see a target. */
+    private boolean waitingForTarget = false;
+    private double targetWaitStartSec = 0;
     /** START was pressed (only then is there anything to hand to TeleOp). */
     private boolean started = false;
     /**
@@ -128,6 +139,64 @@ public class FullAuto extends LinearOpMode {
 
     private Pose start, point1, point2Start, point2, point3Start, point3, point4Start, point4, point4Control1, point5Start, point5, point6Start, point6, point7Start, point7;
 
+    /**
+     * Which routine runs, from the alliance and start-position switches:
+     * <ul>
+     *   <li>PRIMARY (Blue Scoring, Red Audience: the hive is already tipped up): the full path
+     *       routine, {@link #autoRoutine()}.
+     *   <li>SECONDARY (Blue Audience, Red Scoring): wait until the Limelight sees a valid
+     *       alliance target, then launch the preloaded balls; no driving
+     *       ({@link #secondaryRoutine()}).
+     * </ul>
+     */
+    public enum AutoMode { PRIMARY, SECONDARY }
+
+    /** Blue + Scoring or Red + Audience = PRIMARY; Blue + Audience or Red + Scoring = SECONDARY. */
+    public static AutoMode modeFor(boolean redAlliance, boolean audienceStart) {
+        return RobotHardware.isSecondaryStart(redAlliance, audienceStart)
+                ? AutoMode.SECONDARY : AutoMode.PRIMARY;
+    }
+
+    /**
+     * SECONDARY: flywheel off and turret held forward, wait until the Limelight sees a valid
+     * target on the alliance pipeline, then spin up and launch the preloaded balls (turret
+     * FORWARD).
+     * No paths. If no target is ever seen, the robot just keeps waiting (holding its balls).
+     */
+    public Command secondaryRoutine() {
+        return sequential(
+                instant(() -> {
+                    waitingForTarget = true;
+                    targetWaitStartSec = autoTimer.seconds();
+                    shootLog.note(targetWaitStartSec, "SECONDARY_WAIT_TARGET",
+                            "pipeline=" + robot.getSelectedVisionPipeline(),
+                            flywheelSetpointRpm, robot.getFlywheelRpm());
+                }),
+                waitUntil(this::allianceTargetVisible),
+                instant(() -> {
+                    waitingForTarget = false;
+                    flywheelOn = true; // target seen: now spin up (the launch also does)
+                    double nowSec = autoTimer.seconds();
+                    shootLog.note(nowSec, "SECONDARY_TARGET_SEEN", String.format(Locale.US,
+                                    "waited_s=%.2f;tx=%.2f", nowSec - targetWaitStartSec,
+                                    robot.getLatestLimelightResult().getTx()),
+                            flywheelSetpointRpm, robot.getFlywheelRpm());
+                }),
+                launch(SHOTS, TurretDirection.FORWARD)
+        );
+    }
+
+    /** A fresh, valid Limelight result from the alliance pipeline (reads the Limelight). */
+    private boolean allianceTargetVisible() {
+        robot.selectAllianceLimelightPipeline();
+        robot.refreshLimelightResult();
+        LLResult result = robot.getLatestLimelightResult();
+        return result != null && result.isValid()
+                && result.getPipelineIndex() == robot.getSelectedVisionPipeline()
+                && result.getStaleness() <= Constants.TURRET_MAX_VISION_AGE_MS;
+    }
+
+    /** PRIMARY: the full path routine. */
     public Command autoRoutine() {
         return sequential(
                 // launch 1: the preloaded balls, turret forward, before moving
@@ -318,15 +387,23 @@ public class FullAuto extends LinearOpMode {
             robot.setTurretPosition(Constants.TURRET_HOLD_POSITION);
             loadSequence = new LaunchSequence(robot.isBallAtUptake());
 
+            // INIT: alliance, start side and the routine they select follow the switches live.
             while (opModeInInit()) {
                 robot.selectAllianceLimelightPipeline();
                 robot.lights.showAlliance(robot.isRedAlliance());
+                AutoMode mode = modeFor(robot.isRedAlliance(), robot.isAudienceStart());
                 telemetry.addData("Alliance", robot.isRedAlliance() ? "RED" : "BLUE");
+                telemetry.addData("Starting side", robot.getStartPositionName());
+                telemetry.addData("Auto mode", mode);
+                telemetry.addLine(mode == AutoMode.PRIMARY
+                        ? "PRIMARY: full path routine (hive already tipped up)"
+                        : "SECONDARY: wait for Limelight target, then launch 4. No driving.");
                 telemetry.update();
                 idle();
             }
             if (isStopRequested()) return;
             started = true;
+            autoMode = modeFor(robot.isRedAlliance(), robot.isAudienceStart());
 
             String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
             shootLog = new ShootLog(AppUtil.ROBOT_DATA_DIR, "fullauto_" + stamp);
@@ -340,22 +417,31 @@ public class FullAuto extends LinearOpMode {
             headingFusion.reset(start.heading(), Double.isFinite(startImu) ? startImu : 0);
             headingMonitor.log(0, "AUTO_START", follower.pose().heading(), startImu,
                     start.heading(), String.format(Locale.US,
-                            "alliance=%s;start_heading_deg=%.1f (field frame)",
+                            "alliance=%s;start_side=%s;mode=%s;start_heading_deg=%.1f"
+                                    + " (field frame)",
                             robot.isRedAlliance() ? "RED" : "BLUE",
+                            robot.getStartPositionName(), autoMode,
                             Math.toDegrees(start.heading())));
+            shootLog.note(0, "AUTO_MODE", String.format(Locale.US, "mode=%s;alliance=%s;"
+                            + "start_side=%s", autoMode,
+                    robot.isRedAlliance() ? "RED" : "BLUE", robot.getStartPositionName()),
+                    flywheelSetpointRpm, robot.getFlywheelRpm());
 
             autoTimer.reset();
             double lastLoopSec = autoTimer.seconds();
-            flywheelOn = true; // spin up while the turret locks on
-            schedule(autoRoutine());
+            // PRIMARY: spin up while the turret locks on. SECONDARY: flywheel stays off until the
+            // Limelight sees a target.
+            flywheelOn = autoMode == AutoMode.PRIMARY;
+            schedule(autoMode == AutoMode.PRIMARY ? autoRoutine() : secondaryRoutine());
 
             while (opModeIsActive()) {
                 double nowSec = autoTimer.seconds();
                 double dtSec = nowSec - lastLoopSec;
                 lastLoopSec = nowSec;
 
-                // failsafe
-                if (!failsafeTriggered && !routineAtPath7 && nowSec >= AUTO_END_SEC) {
+                // failsafe (PRIMARY only: SECONDARY never drives)
+                if (autoMode == AutoMode.PRIMARY && !failsafeTriggered && !routineAtPath7
+                        && nowSec >= AUTO_END_SEC) {
                     failsafeTriggered = true;
                     shootLog.note(nowSec, "FAILSAFE", String.format(Locale.US,
                                     "launch_running=%b;x=%.1f;y=%.1f", !launcher.isFinished(),
@@ -381,6 +467,12 @@ public class FullAuto extends LinearOpMode {
                 }
 
                 telemetry.addData("Time(s)", String.format(Locale.US, "%.1f", nowSec));
+                telemetry.addData("Auto mode", "%s (%s %s)", autoMode,
+                        robot.isRedAlliance() ? "RED" : "BLUE", robot.getStartPositionName());
+                if (waitingForTarget) {
+                    telemetry.addData("Waiting for Limelight target", "%.1f s",
+                            nowSec - targetWaitStartSec);
+                }
                 if (failsafeTriggered) telemetry.addLine("!! FAILSAFE ACTIVATED !!");
                 if (!launcher.isFinished()) {
                     telemetry.addData("Launch " + launchNumber, "%s (%s)",
@@ -413,7 +505,10 @@ public class FullAuto extends LinearOpMode {
                 AutoHandoff.save(handoffHeadingRad, robot.getTurretPosition(),
                         robot.isFlowerWedgeUp());
                 // heading_log.csv: how auto ended and exactly what was handed to TeleOp.
-                String reason = failsafeTriggered ? "failsafe (drove to point 7)"
+                String reason = autoMode == AutoMode.SECONDARY
+                        ? (waitingForTarget ? "secondary: never saw a target (no launch)"
+                        : "secondary: launched or stopped (no driving)")
+                        : failsafeTriggered ? "failsafe (drove to point 7)"
                         : routineAtPath7 ? "park path (routine reached path 7)"
                         : "stopped mid-routine (driver stop or 30 s timer)";
                 double pedroHeading = Double.NaN;

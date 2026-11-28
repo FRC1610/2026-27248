@@ -600,9 +600,28 @@ public class RobotHardware {
         return new RevHubOrientationOnRobot(lean.multiply(base, 0));
     }
 
+    /**
+     * Start heading offset added to the Pinpoint heading for field-centric driving: the
+     * alliance's offset, turned 180 degrees for a SECONDARY start position (Blue Audience or Red
+     * Scoring), where the robot starts facing the other way.
+     */
     public double getHeadingOffsetRadians() {
-        return isRedAlliance()
+        double offset = isRedAlliance()
                 ? Constants.RED_START_HEADING_OFFSET_RAD : Constants.BLUE_START_HEADING_OFFSET_RAD;
+        return isSecondaryStart() ? offset + Math.PI : offset;
+    }
+
+    /** Current switches select a SECONDARY start (Blue Audience or Red Scoring). */
+    public boolean isSecondaryStart() {
+        return isSecondaryStart(isRedAlliance(), isAudienceStart());
+    }
+
+    /**
+     * PRIMARY starts (hive already tipped up): Blue Scoring, Red Audience. SECONDARY: Blue
+     * Audience, Red Scoring.
+     */
+    public static boolean isSecondaryStart(boolean redAlliance, boolean audienceStart) {
+        return redAlliance != audienceStart;
     }
 
     public void fieldCentricDrive(double x, double y, double turn, double heading, double speed) {
