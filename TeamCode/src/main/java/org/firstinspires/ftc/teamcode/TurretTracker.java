@@ -62,6 +62,12 @@ public class TurretTracker {
     private long lastFrameStampNanos = Long.MIN_VALUE;
     /** True from a big swing (wrap) until its holdoff runs out. */
     private boolean swinging = false;
+
+    /** Seconds since the target was last visible */
+    private double targetLostSec = 0;
+    /** True while the current aim is from the manual stick */
+    private boolean aimFromManual = false;
+
     private State state = State.WAITING_FOR_TARGET;
 
     /** @param startPosition servo position the turret is at when tracking starts */
@@ -94,21 +100,22 @@ public class TurretTracker {
         lastHeadingDeg = Double.NaN;
     }
 
-    /**
-     * Call instead of {@link #update} while the Limelight is not sending data. Forgets the
-     * target and returns the servo position for TURRET_HOLD_POSITION (the INIT position, kept
-     * within the limits). When data returns, tracking starts again from there.
-     */
     public double limelightLost() {
-        commandedDeg = clamp(positionToAngle(Constants.TURRET_HOLD_POSITION),
-                minAngleDeg, maxAngleDeg);
+        return resetToHold(State.LIMELIGHT_LOST);
+    }
+
+    /** Forgets the target and returns the servo position for TURRET_HOLD_POSITION */
+    private double resetToHold(State newState) {
+        commandedDeg = clamp(positionToAngle(Constants.TURRET_HOLD_POSITION), minAngleDeg, maxAngleDeg);
         aimDeg = commandedDeg;
         hasAim = false;
+        aimFromManual = false;
+        targetLostSec = 0;
         visionHoldoffSec = 0;
         lastFrameStampNanos = Long.MIN_VALUE;
         swinging = false;
         lastHeadingDeg = Double.NaN;
-        state = State.LIMELIGHT_LOST;
+        state = newState;
         return angleToPosition(commandedDeg);
     }
 
@@ -133,8 +140,7 @@ public class TurretTracker {
      * @param dtSec         seconds since the previous call
      * @return servo position to command
      */
-    public double update(double headingRad, boolean targetVisible, double txDeg,
-                         long frameStampNanos, double manualInput, double dtSec) {
+    public double update(double headingRad, boolean targetVisible, double txDeg, long frameStampNanos, double manualInput, double dtSec) {
         dtSec = Math.max(0, Math.min(dtSec, 0.1));
 
         // Robot rotation since the last loop (deg, CCW+), from the Pinpoint.
@@ -158,13 +164,17 @@ public class TurretTracker {
         if (visionHoldoffSec == 0) swinging = false;
         boolean newFrame = frameStampNanos != lastFrameStampNanos;
         lastFrameStampNanos = frameStampNanos;
-        boolean visionUsable = targetVisible && Double.isFinite(txDeg) && newFrame
-                && visionHoldoffSec == 0;
+        boolean visionUsable = targetVisible && Double.isFinite(txDeg) && newFrame && visionHoldoffSec == 0;
         boolean correcting = false;
+
+        if (targetVisible) targetLostSec = 0;
+        else targetLostSec += dtSec;
 
         if (Math.abs(manualInput) > Constants.TURRET_MANUAL_DEADBAND) {
             aimDeg = commandedDeg + manualInput * Constants.TURRET_MANUAL_RATE_DEG_PER_SEC * dtSec;
             hasAim = true;
+            aimFromManual = true;
+            targetLostSec = 0;
             visionHoldoffSec = Constants.TURRET_VISION_SETTLE_SEC;
             state = State.MANUAL;
         } else if (visionUsable) {
@@ -174,6 +184,7 @@ public class TurretTracker {
             if (Math.abs(errorDeg) < Constants.TURRET_TX_DEADBAND_DEG) errorDeg = 0;
             aimDeg = turretNowDeg + Constants.TURRET_VISION_GAIN * errorDeg;
             hasAim = true;
+            aimFromManual = false;
             correcting = true;
             state = State.TRACKING;
         } else if (hasAim && targetVisible) {
@@ -182,6 +193,13 @@ public class TurretTracker {
             state = State.WAITING_FOR_TARGET;
             return angleToPosition(commandedDeg);
         } else {
+            // timeout for if the turret tracker has lost the april tag
+            double timeout = aimFromManual
+                    ? Constants.TURRET_MANUAL_LOST_TIMEOUT_SEC
+                    : Constants.TURRET_TARGET_LOST_TIMEOUT_SEC;
+            if (targetLostSec >= timeout) {
+                return resetToHold(State.WAITING_FOR_TARGET);
+            }
             state = State.HOLDING;
         }
 

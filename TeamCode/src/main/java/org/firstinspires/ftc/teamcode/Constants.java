@@ -219,6 +219,13 @@ public final class Constants {
     public static final double TURRET_SERVO_RANGE_DEG = 355.0;
     public static final double TURRET_OVERDRIVE_RATIO = 3.2;
     public static final double TURRET_REDUCTION_RATIO = 2.75;
+
+    /** How long in seconds it takes for the turret to forget where the last april tag was. */
+    public static final double TURRET_TARGET_LOST_TIMEOUT_SEC = 1.0;
+
+    /** How long in seconds it takes for the manual turret to forget where the last april tag was */
+    public static final double TURRET_MANUAL_LOST_TIMEOUT_SEC = 3.0;
+
     /** Turret degrees per 1.0 of servo position from the specs above (~413); reference only. */
     public static final double TURRET_SPEC_DEG_PER_SERVO_UNIT =
             TURRET_SERVO_RANGE_DEG * TURRET_OVERDRIVE_RATIO / TURRET_REDUCTION_RATIO;
