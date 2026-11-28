@@ -129,14 +129,25 @@ public class FullAuto extends LinearOpMode {
                 }),
                 follow(follower, path4()),
                 waitForArrival(point4, 4.0, 3.0),
+                instant(() -> intakeOn = true),
                 launch(SHOTS, TurretDirection.REVERSE),
 
                 // path 5: wait until actually at point5 before dropping wedge / intaking
                 follow(follower, path5()),
                 waitForArrival(point5, 1.5, 2.0),
                 wedge(false),
-//                instant(() -> intakeOn = true),
-                follow(follower, path6())
+                //instant(() -> intakeOn = true),
+                follow(follower, path6()),
+                launch(SHOTS, TurretDirection.REVERSE), // shoot newly picked up set
+
+                wedge(true),
+                instant(() -> intakeOn = false),
+                instant(() -> routineAtPath7 = true),
+                follow(follower, path7()),
+                instant(() -> turretHoldPosition = Constants.TURRET_HOLD_POSITION),
+                waitForArrival(point7, 1.5, 2.0)
+
+
 //                waitMs(INTAKE_DWELL_MS),
 //
 //                // stop the intake and launch again (the launcher runs the intake itself)
