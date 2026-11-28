@@ -2,6 +2,8 @@ package org.firstinspires.ftc.teamcode;
 
 import com.qualcomm.hardware.limelightvision.LLResult;
 
+import java.util.Locale;
+
 /**
  * Reusable launch sequence for autonomous OpModes: aim the turret, then the same
  * {@link LaunchSequence} as Main 2026 (one ball at a time, wait for flywheel recovery, intake
@@ -74,6 +76,13 @@ public class AutoLauncher {
     private LaunchSequence.State state = LaunchSequence.State.IDLE;
     private double intakePower = 0;
     private double actualRpm = 0;
+    // Logging (ShootLog events).
+    private int launchCount = 0;
+    private boolean startLogged;
+    private boolean swingLogged;
+    private boolean wasWaitingForBall;
+    private TurretTracker.State lastTurretState;
+    private double lastNowSec = 0;
 
     public AutoLauncher(RobotHardware robot, ShootLog shootLog) {
         this.robot = robot;
@@ -115,6 +124,11 @@ public class AutoLauncher {
         intakePower = 0;
         state = LaunchSequence.State.IDLE;
         result = maxShots > 0 ? Result.RUNNING : Result.DONE;
+        launchCount++;
+        startLogged = false;
+        swingLogged = false;
+        wasWaitingForBall = false;
+        lastTurretState = null;
     }
 
     /** {@link #update(double, double, double)} without a heading (no Pinpoint assist). */
@@ -134,6 +148,16 @@ public class AutoLauncher {
     public Result update(double nowSec, double dtSec, double headingRad) {
         if (result != Result.RUNNING) return result;
         elapsedSec += dtSec;
+        lastNowSec = nowSec;
+        if (!startLogged) {
+            startLogged = true;
+            note(nowSec, "LAUNCH_START", String.format(Locale.US,
+                    "launch=%d;direction=%s;max_shots=%d;rpm=%.0f;timeout_s=%.1f;swing_s=%.2f;"
+                            + "ball_at_beam=%b;aim_timeout_s=%.1f;no_ball_timeout_s=%.1f",
+                    launchCount, direction, maxShots, flywheelRpm, timeoutSec, swingSec,
+                    robot.isBallAtUptake(), Constants.AUTO_AIM_TIMEOUT_SEC,
+                    Constants.AUTO_NO_BALL_TIMEOUT_SEC));
+        }
 
         // ---- Turret: swing to the start direction, then track ----
         boolean swingDone = elapsedSec >= swingSec;
@@ -153,10 +177,26 @@ public class AutoLauncher {
                         targetVisible ? vision.getTx() : Double.NaN,
                         vision.getControlHubTimeStampNanos(), 0, dtSec));
             }
+            if (!swingLogged) {
+                swingLogged = true;
+                note(nowSec, "SWING_DONE", String.format(Locale.US, "elapsed_s=%.2f",
+                        elapsedSec));
+            }
+            TurretTracker.State turretState = tracker.getState();
+            if (turretState != lastTurretState) {
+                note(nowSec, "TURRET", lastTurretState + "->" + turretState + ";pos="
+                        + String.format(Locale.US, "%.3f", robot.getTurretPosition()));
+                lastTurretState = turretState;
+            }
             if (!aimed) {
                 aimSec += dtSec;
-                aimed = tracker.getState() == TurretTracker.State.TRACKING
-                        || aimSec > Constants.AUTO_AIM_TIMEOUT_SEC;
+                boolean locked = turretState == TurretTracker.State.TRACKING;
+                aimed = locked || aimSec > Constants.AUTO_AIM_TIMEOUT_SEC;
+                if (aimed) {
+                    note(nowSec, "AIMED", String.format(Locale.US,
+                            "%s;aim_s=%.2f;turret_pos=%.3f", locked ? "locked" : "aim timeout",
+                            aimSec, robot.getTurretPosition()));
+                }
             }
         }
 
@@ -174,6 +214,15 @@ public class AutoLauncher {
         // Out of balls: loading with nothing reaching the beam (and nothing already inside).
         boolean waitingForBall = aimed && state == LaunchSequence.State.LOADING
                 && !beamBlocked && !sequence.isBallPending();
+        if (waitingForBall && !wasWaitingForBall) {
+            note(nowSec, "WAIT_NEXT_BALL", String.format(Locale.US,
+                    "shots=%d/%d;timeout_s=%.2f", sequence.getShots(), maxShots,
+                    Constants.AUTO_NO_BALL_TIMEOUT_SEC));
+        } else if (!waitingForBall && wasWaitingForBall) {
+            note(nowSec, "NEXT_BALL", String.format(Locale.US, "waited_s=%.2f;state=%s",
+                    loadingSec, state));
+        }
+        wasWaitingForBall = waitingForBall;
         loadingSec = waitingForBall ? loadingSec + dtSec : 0;
 
         if (sequence.getShots() >= maxShots) {
@@ -190,8 +239,20 @@ public class AutoLauncher {
             shootLog.update(nowSec, sequence, state, aimed, beamBlocked, flywheelRpm, actualRpm,
                     robot.getUptakeRpm(), intakePower, Double.NaN);
         }
-        if (result != Result.RUNNING) stopFeed();
+        if (result != Result.RUNNING) {
+            stopFeed();
+            note(nowSec, "LAUNCH_END", String.format(Locale.US,
+                    "launch=%d;result=%s;shots=%d/%d;elapsed_s=%.2f;waited_for_ball_s=%.2f;"
+                            + "unjams=%d;nudges=%d;turret=%s",
+                    launchCount, result, sequence.getShots(), maxShots, elapsedSec, loadingSec,
+                    sequence.getUnjams(), sequence.getNudges(), tracker.getState()));
+            if (shootLog != null) shootLog.endBurst(nowSec, flywheelRpm, actualRpm);
+        }
         return result;
+    }
+
+    private void note(double nowSec, String name, String detail) {
+        if (shootLog != null) shootLog.note(nowSec, name, detail, flywheelRpm, actualRpm);
     }
 
     /**
@@ -202,7 +263,13 @@ public class AutoLauncher {
      *                     soon), false to turn it off
      */
     public void stop(boolean keepFlywheel) {
-        if (result == Result.RUNNING) result = Result.NOT_STARTED;
+        if (result == Result.RUNNING) {
+            result = Result.NOT_STARTED;
+            note(lastNowSec, "LAUNCH_ABORT", String.format(Locale.US,
+                    "launch=%d;shots=%d/%d;elapsed_s=%.2f;state=%s", launchCount,
+                    getShots(), maxShots, elapsedSec, state));
+            if (shootLog != null) shootLog.endBurst(lastNowSec, flywheelRpm, actualRpm);
+        }
         stopFeed();
         robot.setFlywheelRpm(keepFlywheel ? flywheelRpm : 0);
     }

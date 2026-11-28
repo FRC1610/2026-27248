@@ -20,12 +20,16 @@ import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
+import org.firstinspires.ftc.robotcore.internal.system.AppUtil;
 import org.firstinspires.ftc.teamcode.AutoLauncher;
 import org.firstinspires.ftc.teamcode.Constants;
 import org.firstinspires.ftc.teamcode.LaunchSequence;
 import org.firstinspires.ftc.teamcode.RobotHardware;
+import org.firstinspires.ftc.teamcode.ShootLog;
 import org.firstinspires.ftc.teamcode.TurretDirection;
 
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.Locale;
 import java.util.function.BooleanSupplier;
 
@@ -40,6 +44,11 @@ import java.util.function.BooleanSupplier;
  *   <li>Path 5, wedge down, path 6.
  * </ol>
  * At AUTO_END_SEC a failsafe abandons the routine (stopping any launch) and drives to point 7.
+ *
+ * <p>Logs both launches to /sdcard/FIRST/data/shoot_events_fullauto_&lt;time&gt;.csv (every
+ * launch step: LAUNCH_START, SWING_DONE, TURRET, AIMED, STATE, BEAM_*, SHOT, NUDGE, UNJAM,
+ * WAIT_NEXT_BALL, NEXT_BALL, LAUNCH_END, plus FAILSAFE) and shots_fullauto_&lt;time&gt;.csv
+ * (one row per shot); each launch is one burst.
  */
 @SuppressWarnings("unused")
 @Autonomous(name = "Full Auto", group = "Autonomous")
@@ -62,6 +71,7 @@ public class FullAuto extends LinearOpMode {
     private final PoseFactory poseFactory = PoseFactory.degrees();
 
     private AutoLauncher launcher;
+    private ShootLog shootLog;
     /** Loading only (intake + uptake stage a ball at the beam) between launches. */
     private LaunchSequence loadSequence;
     private final ElapsedTime autoTimer = new ElapsedTime();
@@ -191,7 +201,6 @@ public class FullAuto extends LinearOpMode {
 
             robot.setFlowerWedgePosition(Constants.FLOWER_WEDGE_UP);
             robot.setTurretPosition(Constants.TURRET_HOLD_POSITION);
-            launcher = new AutoLauncher(robot, null);
             loadSequence = new LaunchSequence(robot.isBallAtUptake());
 
             while (opModeInInit()) {
@@ -202,6 +211,10 @@ public class FullAuto extends LinearOpMode {
                 idle();
             }
             if (isStopRequested()) return;
+
+            String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+            shootLog = new ShootLog(AppUtil.ROBOT_DATA_DIR, "fullauto_" + stamp);
+            launcher = new AutoLauncher(robot, shootLog);
 
             buildPoses(robot.isRedAlliance());
             follower.setPose(start);
@@ -220,6 +233,10 @@ public class FullAuto extends LinearOpMode {
                 // failsafe
                 if (!failsafeTriggered && !routineAtPath7 && nowSec >= AUTO_END_SEC) {
                     failsafeTriggered = true;
+                    shootLog.note(nowSec, "FAILSAFE", String.format(Locale.US,
+                                    "launch_running=%b;x=%.1f;y=%.1f", !launcher.isFinished(),
+                                    follower.pose().x(), follower.pose().y()),
+                            flywheelSetpointRpm, robot.getFlywheelRpm());
                     Scheduler.reset();
                     if (!launcher.isFinished()) launcher.stop(true);
                     intakeOn = false;
@@ -246,6 +263,9 @@ public class FullAuto extends LinearOpMode {
                 }
                 telemetry.addData("Flywheel (RPM)", "%.0f / %.0f", robot.getFlywheelRpm(),
                         flywheelOn ? flywheelSetpointRpm : 0);
+                if (shootLog.getError() != null) {
+                    telemetry.addData("!! Log error", shootLog.getError());
+                }
                 telemetry.addData("x", follower.pose().x());
                 telemetry.addData("y", follower.pose().y());
                 telemetry.addData("heading", follower.pose().heading());
@@ -256,8 +276,12 @@ public class FullAuto extends LinearOpMode {
                 telemetry.update();
             }
         } finally {
-            robot.stopMechanisms();
-            robot.stopVision();
+            try {
+                robot.stopMechanisms();
+                robot.stopVision();
+            } finally {
+                if (shootLog != null) shootLog.close();
+            }
         }
     }
 
