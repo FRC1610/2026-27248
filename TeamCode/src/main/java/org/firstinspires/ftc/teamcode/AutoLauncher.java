@@ -35,7 +35,9 @@ import java.util.Locale;
  *
  * <p>The launch finishes ({@link #isFinished()}) when:
  * <ul>
- *   <li>{@link Result#DONE}: the requested number of shots was detected;
+ *   <li>{@link Result#DONE}: the requested number of shots was detected and then the beam saw
+ *       no further ball for AUTO_EMPTY_CONFIRM_SEC while loading (any ball that turned up was
+ *       launched too), so the robot is confirmed empty ({@link #isConfirmedEmpty()});
  *   <li>{@link Result#OUT_OF_BALLS}: the sequence loaded (intake + uptake) for
  *       AUTO_NO_BALL_TIMEOUT_SEC without the beam seeing another ball, so the robot is empty
  *       (also right at the start if no ball is loaded);
@@ -73,6 +75,10 @@ public class AutoLauncher {
     private double aimSec;
     private boolean aimed;
     private double loadingSec;
+    /** maxShots reached: now making sure no ball is left (AUTO_EMPTY_CONFIRM_SEC). */
+    private boolean confirmingEmpty;
+    /** The launch ended with the robot confirmed empty (DONE after confirming, or OUT_OF_BALLS). */
+    private boolean confirmedEmpty;
     private LaunchSequence.State state = LaunchSequence.State.IDLE;
     private double intakePower = 0;
     private double actualRpm = 0;
@@ -121,6 +127,8 @@ public class AutoLauncher {
         aimSec = 0;
         aimed = false;
         loadingSec = 0;
+        confirmingEmpty = false;
+        confirmedEmpty = false;
         intakePower = 0;
         state = LaunchSequence.State.IDLE;
         result = maxShots > 0 ? Result.RUNNING : Result.DONE;
@@ -225,12 +233,22 @@ public class AutoLauncher {
         wasWaitingForBall = waitingForBall;
         loadingSec = waitingForBall ? loadingSec + dtSec : 0;
 
-        if (sequence.getShots() >= maxShots) {
+        // Requested shots counted: don't trust the count alone (a false dip or two balls
+        // counted as one). Keep loading; any ball that still turns up is launched too.
+        if (!confirmingEmpty && sequence.getShots() >= maxShots) {
+            confirmingEmpty = true;
+            note(nowSec, "CONFIRM_EMPTY", String.format(Locale.US,
+                    "shots=%d/%d;confirm_s=%.2f", sequence.getShots(), maxShots,
+                    Constants.AUTO_EMPTY_CONFIRM_SEC));
+        }
+        if (confirmingEmpty && loadingSec > Constants.AUTO_EMPTY_CONFIRM_SEC) {
             result = Result.DONE;
+            confirmedEmpty = true;
         } else if (state == LaunchSequence.State.STUCK) {
             result = Result.STUCK;
         } else if (loadingSec > Constants.AUTO_NO_BALL_TIMEOUT_SEC) {
             result = Result.OUT_OF_BALLS;
+            confirmedEmpty = true;
         } else if (elapsedSec > timeoutSec) {
             result = Result.TIMEOUT;
         }
@@ -243,10 +261,11 @@ public class AutoLauncher {
         if (result != Result.RUNNING) {
             stopFeed();
             note(nowSec, "LAUNCH_END", String.format(Locale.US,
-                    "launch=%d;result=%s;shots=%d/%d;elapsed_s=%.2f;waited_for_ball_s=%.2f;"
-                            + "unjams=%d;nudges=%d;turret=%s",
-                    launchCount, result, sequence.getShots(), maxShots, elapsedSec, loadingSec,
-                    sequence.getUnjams(), sequence.getNudges(), tracker.getState()));
+                    "launch=%d;result=%s;shots=%d/%d;confirmed_empty=%b;elapsed_s=%.2f;"
+                            + "waited_for_ball_s=%.2f;unjams=%d;nudges=%d;turret=%s",
+                    launchCount, result, sequence.getShots(), maxShots, confirmedEmpty,
+                    elapsedSec, loadingSec, sequence.getUnjams(), sequence.getNudges(),
+                    tracker.getState()));
             if (shootLog != null) shootLog.endBurst(nowSec, flywheelRpm, actualRpm);
         }
         return result;
@@ -371,8 +390,19 @@ public class AutoLauncher {
         return actualRpm;
     }
 
-    /** Short summary for telemetry, e.g. "DONE 4/4" or "OUT_OF_BALLS 2/4". */
+    /**
+     * True if the launch ended with the robot confirmed empty: the beam saw no ball while
+     * loading for AUTO_EMPTY_CONFIRM_SEC after the last requested shot (DONE), or for
+     * AUTO_NO_BALL_TIMEOUT_SEC (OUT_OF_BALLS). False after STUCK, TIMEOUT or an abort: balls may
+     * still be in the robot.
+     */
+    public boolean isConfirmedEmpty() {
+        return confirmedEmpty;
+    }
+
+    /** Short summary for telemetry, e.g. "DONE 4/4 empty" or "STUCK 2/4". */
     public String getSummary() {
-        return result + " " + getShots() + "/" + maxShots;
+        return result + " " + getShots() + "/" + maxShots + (confirmedEmpty ? " empty" : "")
+                + (result == Result.RUNNING && confirmingEmpty ? " (confirming empty)" : "");
     }
 }

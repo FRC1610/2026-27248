@@ -184,6 +184,18 @@ public final class Constants {
      * direction) before launching anyway from where it points.
      */
     public static final double AUTO_AIM_TIMEOUT_SEC = 1.5;
+    /**
+     * Possession safety: after the requested number of shots is detected, the launch keeps
+     * loading (intake + uptake) and only finishes once the beam has seen no further ball for this
+     * long (s); any ball that does turn up is launched too. Guards against a miscounted shot
+     * (a false flywheel dip) leaving a ball in the robot before the next collection. Normal
+     * intake-to-beam loads take 0.15-0.5 s.
+     */
+    public static final double AUTO_EMPTY_CONFIRM_SEC = 1.0;
+    /** Extra launch attempts (FullAuto) when a launch ends without confirming the robot empty. */
+    public static final int AUTO_LAUNCH_EMPTY_RETRIES = 1;
+    /** Time limit (s) for each extra launch attempt. */
+    public static final double AUTO_LAUNCH_RETRY_TIMEOUT_SEC = 4.0;
 
     // ---- Uptake beam sensor (indexBeam1) ----
     /**

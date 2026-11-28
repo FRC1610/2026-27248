@@ -46,6 +46,13 @@ import java.util.function.BooleanSupplier;
  * </ol>
  * At AUTO_END_SEC a failsafe abandons the routine (stopping any launch) and drives to point 7.
  *
+ * <p><b>Possession guard (max 4 balls):</b> each launch only counts as finished-empty once the
+ * beam has seen no further ball after the 4th shot (AutoLauncher, AUTO_EMPTY_CONFIRM_SEC; extra
+ * balls found are launched too). A launch that ends STUCK or TIMEOUT is retried
+ * (AUTO_LAUNCH_EMPTY_RETRIES, time allowing); if the robot still isn't confirmed empty, the next
+ * collection steps (flower wedge down, intake on) are skipped, logged as POSSESSION_GUARD /
+ * COLLECT_SKIPPED.
+ *
  * <p>Logs both launches to /sdcard/FIRST/data/shoot_events_fullauto_&lt;time&gt;.csv (every
  * launch step: LAUNCH_START, SWING_DONE, TURRET, AIMED, STATE, BEAM_*, SHOT, NUDGE, UNJAM,
  * WAIT_NEXT_BALL, NEXT_BALL, LAUNCH_END, plus FAILSAFE) and shots_fullauto_&lt;time&gt;.csv
@@ -89,6 +96,12 @@ public class FullAuto extends LinearOpMode {
     private double turretHoldPosition = Constants.TURRET_HOLD_POSITION;
     private int launchNumber = 0;
     private String lastLaunchSummary = "-";
+    /**
+     * Possession guard: true while the robot is known to be empty (start of auto, before the
+     * preload launch, counts as clear) or the last launch confirmed it empty. False after a
+     * launch (and its retries) ended STUCK or TIMEOUT: collection steps are then skipped.
+     */
+    private boolean possessionClear = true;
     private boolean routineAtPath7 = false;
     private boolean failsafeTriggered = false;
     /** START was pressed (only then is there anything to hand to TeleOp). */
@@ -106,12 +119,12 @@ public class FullAuto extends LinearOpMode {
                 // launch 1: the preloaded balls, turret forward, before moving
                 launch(SHOTS, TurretDirection.FORWARD),
 
-                // path 1, then drop the wedge
+                // path 1, then drop the wedge (only if launch 1 confirmed the robot empty)
                 follow(follower, path1()),
-                wedge(false),
+                collectWedgeDown(),
 
-                // path 2 with the intake running
-                instant(() -> intakeOn = true),
+                // path 2 with the intake running (only if confirmed empty)
+                collectIntake(),
                 follow(follower, path2()),
 
                 waitMs(1_500),
@@ -129,13 +142,13 @@ public class FullAuto extends LinearOpMode {
                 }),
                 follow(follower, path4()),
                 waitForArrival(point4, 4.0, 3.0),
-                instant(() -> intakeOn = true),
                 launch(SHOTS, TurretDirection.REVERSE),
 
-                // path 5: wait until actually at point5 before dropping wedge / intaking
+                // path 5: wait until actually at point5 before dropping wedge / intaking (only
+                // if launch 2 confirmed the robot empty)
                 follow(follower, path5()),
                 waitForArrival(point5, 1.5, 2.0),
-                wedge(false),
+                collectWedgeDown(),
                 //instant(() -> intakeOn = true),
                 follow(follower, path6()),
                 launch(SHOTS, TurretDirection.REVERSE), // shoot newly picked up set
@@ -159,6 +172,38 @@ public class FullAuto extends LinearOpMode {
 //                wedge(true),
 //                instant(() -> routineAtPath7 = true),
 //                follow(follower, path7())
+        );
+    }
+
+    /**
+     * Possession guard for collecting: intake on only if the last launch confirmed the robot
+     * empty (otherwise it stays off, so the robot can't end up holding more than 4).
+     */
+    private Command collectIntake() {
+        return instant(() -> {
+            if (possessionClear) {
+                intakeOn = true;
+            } else {
+                intakeOn = false;
+                shootLog.note(autoTimer.seconds(), "COLLECT_SKIPPED", "intake stays off",
+                        flywheelSetpointRpm, robot.getFlywheelRpm());
+            }
+        });
+    }
+
+    /** Possession guard for collecting from a flower: wedge down only if confirmed empty. */
+    private Command collectWedgeDown() {
+        return sequential(
+                instant(() -> {
+                    if (possessionClear) {
+                        robot.setFlowerWedgeUp(false);
+                    } else {
+                        shootLog.note(autoTimer.seconds(), "COLLECT_SKIPPED",
+                                "flower wedge stays up", flywheelSetpointRpm,
+                                robot.getFlywheelRpm());
+                    }
+                }),
+                waitMs(WEDGE_MOVE_MS)
         );
     }
 
@@ -190,14 +235,42 @@ public class FullAuto extends LinearOpMode {
      * flywheel keeps spinning and the turret holds the launch direction afterwards.
      */
     private Command launch(int count, TurretDirection direction) {
+        final int[] retriesLeft = new int[1];
         return sequential(
                 instant(() -> {
                     intakeOn = false; // the launcher runs the intake itself
                     launchNumber++;
+                    retriesLeft[0] = Constants.AUTO_LAUNCH_EMPTY_RETRIES;
                     launcher.start(count, flywheelSetpointRpm, SHOOT_TIMEOUT_SEC, direction);
                 }),
-                waitUntil(() -> launcher.isFinished()),
+                // Possession safety: if the launch ended without confirming the robot empty
+                // (STUCK or TIMEOUT), launch again (AUTO_LAUNCH_EMPTY_RETRIES times, time
+                // allowing) to clear any ball still inside.
+                waitUntil(() -> {
+                    if (!launcher.isFinished()) return false;
+                    double nowSec = autoTimer.seconds();
+                    if (launcher.isConfirmedEmpty() || retriesLeft[0] <= 0
+                            || nowSec + Constants.AUTO_LAUNCH_RETRY_TIMEOUT_SEC > AUTO_END_SEC) {
+                        return true;
+                    }
+                    retriesLeft[0]--;
+                    shootLog.note(nowSec, "LAUNCH_RETRY", String.format(Locale.US,
+                                    "launch=%d;previous=%s;reason=not confirmed empty",
+                                    launchNumber, launcher.getSummary()),
+                            flywheelSetpointRpm, robot.getFlywheelRpm());
+                    launcher.start(count, flywheelSetpointRpm,
+                            Constants.AUTO_LAUNCH_RETRY_TIMEOUT_SEC, direction);
+                    return false;
+                }),
                 instant(() -> {
+                    possessionClear = launcher.isConfirmedEmpty();
+                    if (!possessionClear) {
+                        shootLog.note(autoTimer.seconds(), "POSSESSION_GUARD", String.format(
+                                        Locale.US, "launch=%d;%s;collection blocked until a "
+                                                + "launch confirms the robot empty",
+                                        launchNumber, launcher.getSummary()),
+                                flywheelSetpointRpm, robot.getFlywheelRpm());
+                    }
                     lastLaunchSummary = launchNumber + ": " + launcher.getSummary();
                     launcher.stop(true); // keep the flywheel spinning
                     turretHoldPosition = direction.servoPosition();
