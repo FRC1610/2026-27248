@@ -21,6 +21,7 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.internal.system.AppUtil;
+import org.firstinspires.ftc.teamcode.AutoHandoff;
 import org.firstinspires.ftc.teamcode.AutoLauncher;
 import org.firstinspires.ftc.teamcode.Constants;
 import org.firstinspires.ftc.teamcode.LaunchSequence;
@@ -49,9 +50,14 @@ import java.util.function.BooleanSupplier;
  * launch step: LAUNCH_START, SWING_DONE, TURRET, AIMED, STATE, BEAM_*, SHOT, NUDGE, UNJAM,
  * WAIT_NEXT_BALL, NEXT_BALL, LAUNCH_END, plus FAILSAFE) and shots_fullauto_&lt;time&gt;.csv
  * (one row per shot); each launch is one burst.
+ *
+ * <p>When the OpMode ends (or is stopped early) it hands the heading, turret position and
+ * flower wedge UP/DOWN state to Main 2026 (AutoHandoff), which is preselected on the Driver
+ * Station. The heading is relative to the start pose (0 = the robot's facing at the start of the
+ * match), the frame Main 2026 adds its start offset to.
  */
 @SuppressWarnings("unused")
-@Autonomous(name = "Full Auto", group = "Autonomous")
+@Autonomous(name = "Full Auto", group = "Autonomous", preselectTeleOp = "Main 2026")
 public class FullAuto extends LinearOpMode {
     /** Once this time is reached the auto will abandon what it's doing to go to the end point */
     private static final double AUTO_END_SEC = 27.0;
@@ -85,6 +91,13 @@ public class FullAuto extends LinearOpMode {
     private String lastLaunchSummary = "-";
     private boolean routineAtPath7 = false;
     private boolean failsafeTriggered = false;
+    /** START was pressed (only then is there anything to hand to TeleOp). */
+    private boolean started = false;
+    /**
+     * Last good heading (rad) relative to the start pose, handed to Main 2026 (AutoHandoff).
+     * Pedro keeps the Pinpoint in field coordinates, so the start heading is subtracted.
+     */
+    private double handoffHeadingRad = Double.NaN;
 
     private Pose start, point1, point2Start, point2, point3Start, point3, point4Start, point4, point4Control1, point5Start, point5, point6Start, point6, point7Start, point7;
 
@@ -211,6 +224,7 @@ public class FullAuto extends LinearOpMode {
                 idle();
             }
             if (isStopRequested()) return;
+            started = true;
 
             String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
             shootLog = new ShootLog(AppUtil.ROBOT_DATA_DIR, "fullauto_" + stamp);
@@ -249,6 +263,12 @@ public class FullAuto extends LinearOpMode {
                 Scheduler.execute();
                 updateMechanisms(nowSec, dtSec);
 
+                // Heading for the TeleOp handoff, relative to the start pose.
+                double fieldHeading = follower.pose().heading();
+                if (Double.isFinite(fieldHeading)) {
+                    handoffHeadingRad = AngleUnit.normalizeRadians(fieldHeading - start.heading());
+                }
+
                 telemetry.addData("Time(s)", String.format(Locale.US, "%.1f", nowSec));
                 if (failsafeTriggered) telemetry.addLine("!! FAILSAFE ACTIVATED !!");
                 if (!launcher.isFinished()) {
@@ -276,6 +296,12 @@ public class FullAuto extends LinearOpMode {
                 telemetry.update();
             }
         } finally {
+            // Hand the heading and servo positions to TeleOp (Main 2026 INIT), before
+            // stopMechanisms() relaxes the servos.
+            if (started) {
+                AutoHandoff.save(handoffHeadingRad, robot.getTurretPosition(),
+                        robot.isFlowerWedgeUp());
+            }
             try {
                 robot.stopMechanisms();
                 robot.stopVision();

@@ -155,7 +155,7 @@ public final class Constants {
      * (s) without indexBeam1 seeing the next ball, the robot is treated as empty and the launch
      * ends early. Must cover the slowest intake-to-beam trip. Starting value; tune.
      */
-    public static final double AUTO_NO_BALL_TIMEOUT_SEC = 1.0;
+    public static final double AUTO_NO_BALL_TIMEOUT_SEC = 2.5;
     /**
      * Longest wait (s) for the turret to lock on the target (after swinging to the launch's start
      * direction) before launching anyway from where it points.
