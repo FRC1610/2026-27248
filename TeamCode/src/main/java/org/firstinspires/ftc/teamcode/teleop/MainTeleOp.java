@@ -15,6 +15,8 @@ import org.firstinspires.ftc.robotcore.internal.system.AppUtil;
 import org.firstinspires.ftc.teamcode.AutoHandoff;
 import org.firstinspires.ftc.teamcode.Constants;
 import org.firstinspires.ftc.teamcode.HeadingFusion;
+import org.firstinspires.ftc.teamcode.HeadingLog;
+import org.firstinspires.ftc.teamcode.HeadingMonitor;
 import org.firstinspires.ftc.teamcode.RobotHardware;
 import org.firstinspires.ftc.teamcode.ShootLog;
 import org.firstinspires.ftc.teamcode.LaunchSequence;
@@ -34,6 +36,17 @@ public class MainTeleOp extends LinearOpMode {
     private final RobotHardware robot = new RobotHardware();
     /** State left by autonomous, or null if TeleOp starts fresh. */
     private AutoHandoff.State handoff = null;
+    /** Heading events to heading_log.csv (handoff, driver resets, IMU fallback, ...). */
+    private final HeadingMonitor headingMonitor = new HeadingMonitor("Main 2026");
+
+    /** Pinpoint heading from the last update (rad), NaN if it can't be read. */
+    private double readPinpointHeading() {
+        try {
+            return robot.pinpoint.getPosition().getHeading(AngleUnit.RADIANS);
+        } catch (RuntimeException e) {
+            return Double.NaN;
+        }
+    }
 
     @Override
     public void runOpMode() {
@@ -49,10 +62,30 @@ public class MainTeleOp extends LinearOpMode {
             robot.init(hardwareMap, handoff == null);
             boolean handoffHeading = handoff != null
                     && Double.isFinite(handoff.pinpointHeadingRad);
+            // heading_log.csv: what happened to the handoff (taken / none / expired).
+            robot.updatePinpoint();
+            double initPinpoint = readPinpointHeading();
+            double initImu = robot.readImuYawRadians();
+            headingMonitor.log(0, AutoHandoff.getLastTakeStatus(), initPinpoint, initImu,
+                    handoff == null ? Double.NaN : handoff.pinpointHeadingRad,
+                    handoff == null ? "pinpoint zeroed at INIT" : String.format(Locale.US,
+                            "age_s=%.1f;handoff_deg=%.1f;turret=%.3f;wedge=%s",
+                            handoff.ageSec, Math.toDegrees(handoff.pinpointHeadingRad),
+                            handoff.turretPosition, handoff.flowerWedgeUp ? "UP" : "DOWN"));
             if (handoffHeading) {
-                // Re-apply the heading in case the Pinpoint lost it (e.g. was power cycled).
-                robot.updatePinpoint();
-                robot.setPinpointHeading(handoff.pinpointHeadingRad);
+                // Re-apply the heading (in case the Pinpoint lost it) and check it took effect:
+                // read it back and retry if needed.
+                double readBack = robot.setPinpointHeadingVerified(handoff.pinpointHeadingRad);
+                boolean applied = Double.isFinite(readBack) && Math.abs(Math.toDegrees(
+                        AngleUnit.normalizeRadians(readBack - handoff.pinpointHeadingRad)))
+                        <= 1.0;
+                headingMonitor.log(0, applied ? "HANDOFF_APPLIED" : "HANDOFF_WRITE_FAILED",
+                        readBack, robot.readImuYawRadians(), handoff.pinpointHeadingRad,
+                        String.format(Locale.US, "before_deg=%.1f;target_deg=%.1f;"
+                                        + "readback_deg=%.1f;writes=%d",
+                                Math.toDegrees(initPinpoint),
+                                Math.toDegrees(handoff.pinpointHeadingRad),
+                                Math.toDegrees(readBack), robot.getLastHeadingWriteTries()));
             }
             // Flower wedge starts UP, or at the UP/DOWN preset autonomous left it in; moves when
             // INIT is pressed.
@@ -136,6 +169,13 @@ public class MainTeleOp extends LinearOpMode {
             } else {
                 headingFusion.reset(0, 0);
             }
+            robot.updatePinpoint();
+            headingMonitor.log(0, "TELEOP_START", readPinpointHeading(),
+                    robot.readImuYawRadians(),
+                    handoffHeading ? handoff.pinpointHeadingRad : 0.0,
+                    "alliance=" + (robot.isRedAlliance() ? "RED" : "BLUE")
+                            + ";from_auto=" + handoffHeading);
+            double lastFusedHeading = Double.NaN;
 
             ElapsedTime loopTimer = new ElapsedTime();
             double lastLoopSec = loopTimer.seconds();
@@ -161,6 +201,13 @@ public class MainTeleOp extends LinearOpMode {
                 // backup re-aligned), so the start offset applies again exactly as at INIT. Works
                 // on the IMU alone if the Pinpoint is down. X/Y are kept.
                 if (gamepad1.start && !startPreviouslyPressed) {
+                    headingMonitor.log(nowSec, "DRIVER_HEADING_RESET",
+                            pose.getHeading(AngleUnit.RADIANS), imuYaw, lastFusedHeading,
+                            String.format(Locale.US, "heading_before_deg=%.1f;"
+                                            + "drive_heading_before_deg=%.1f;after_deg=0",
+                                    Math.toDegrees(lastFusedHeading),
+                                    Math.toDegrees(lastFusedHeading
+                                            + robot.getHeadingOffsetRadians())));
                     robot.resetHeading();
                     headingFusion.reset(0, imuYaw);
                     turretTracker.resetHeadingReference(); // the jump is not a robot turn
@@ -176,8 +223,16 @@ public class MainTeleOp extends LinearOpMode {
                 double pinpointHeading = pose.getHeading(AngleUnit.RADIANS);
                 double fusedHeading = headingFusion.update(pinpointOk, pinpointHeading, imuYaw);
                 double realignHeading = headingFusion.takeRealignRequest();
-                if (!Double.isNaN(realignHeading)) robot.setPinpointHeading(realignHeading);
                 HeadingFusion.Source headingSource = headingFusion.getSource();
+                headingMonitor.update(nowSec, pinpointOk, pinpointHeading, imuYaw, fusedHeading,
+                        headingSource);
+                if (!Double.isNaN(realignHeading)) {
+                    headingMonitor.log(nowSec, "PINPOINT_REALIGN", String.format(Locale.US,
+                            "pinpoint_deg=%.1f;set_to_deg=%.1f (from IMU)",
+                            Math.toDegrees(pinpointHeading), Math.toDegrees(realignHeading)));
+                    robot.setPinpointHeading(realignHeading);
+                }
+                lastFusedHeading = fusedHeading;
                 boolean headingValid = !Double.isNaN(fusedHeading);
                 double heading = headingValid
                         ? fusedHeading + robot.getHeadingOffsetRadians() : Double.NaN;
@@ -527,6 +582,9 @@ public class MainTeleOp extends LinearOpMode {
                     try {
                         robot.stopVision();
                     } finally {
+                        headingMonitor.log(getRuntime(), "TELEOP_END",
+                                "pinpoint_losses=" + headingMonitor.getPinpointLosses());
+                        HeadingLog.close();
                         if (shootLog != null) shootLog.close();
                         if (log != null) {
                             try {

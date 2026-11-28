@@ -38,6 +38,7 @@ public final class AutoHandoff {
     private static double turretPosition = Double.NaN;
     private static boolean flowerWedgeUp = true;
     private static long savedNanos = 0;
+    private static String lastTakeStatus = "NOT_TAKEN";
 
     /** Call when autonomous ends (also when stopped early). */
     public static synchronized void save(double headingRad, double turret, boolean wedgeUp) {
@@ -53,10 +54,26 @@ public final class AutoHandoff {
      * Constants.AUTO_HANDOFF_MAX_AGE_SEC.
      */
     public static synchronized State take() {
-        if (!saved) return null;
+        if (!saved) {
+            lastTakeStatus = "NO_HANDOFF";
+            return null;
+        }
         saved = false;
         double ageSec = (System.nanoTime() - savedNanos) / 1e9;
-        if (ageSec > Constants.AUTO_HANDOFF_MAX_AGE_SEC) return null;
+        if (ageSec > Constants.AUTO_HANDOFF_MAX_AGE_SEC) {
+            lastTakeStatus = String.format(java.util.Locale.US, "HANDOFF_EXPIRED age_s=%.0f",
+                    ageSec);
+            return null;
+        }
+        lastTakeStatus = "HANDOFF_TAKEN";
         return new State(pinpointHeadingRad, turretPosition, flowerWedgeUp, ageSec);
+    }
+
+    /**
+     * Result of the last {@link #take}: HANDOFF_TAKEN, NO_HANDOFF (none saved, or already used
+     * by an earlier INIT) or "HANDOFF_EXPIRED age_s=...".
+     */
+    public static synchronized String getLastTakeStatus() {
+        return lastTakeStatus;
     }
 }

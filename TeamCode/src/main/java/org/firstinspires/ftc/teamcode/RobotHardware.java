@@ -56,6 +56,7 @@ public class RobotHardware {
     private double lastBatteryVolts = Double.NaN;
     private long lastVoltageNanos = 0;
     private long lastPidfNanos = 0;
+    private int lastHeadingWriteTries = 0;
     private DigitalChannel allianceToggle;
     private DigitalChannel startPositionToggle;
     private DigitalChannel indexBeam1;
@@ -498,6 +499,45 @@ public class RobotHardware {
         } catch (RuntimeException e) {
             // Pinpoint unreachable (e.g. cable out); HeadingFusion uses the IMU meanwhile.
         }
+    }
+
+    /**
+     * Sets the Pinpoint heading and checks it took effect: writes it, waits briefly, reads it
+     * back, and retries (up to 3 writes) if the read-back is more than 1 degree off or the read
+     * failed. Blocks for up to ~0.1 s, so call it during INIT only.
+     *
+     * @return the heading read back after the last write (rad), NaN if it could not be read
+     */
+    public double setPinpointHeadingVerified(double headingRad) {
+        double readBack = Double.NaN;
+        lastHeadingWriteTries = 0;
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            lastHeadingWriteTries = attempt;
+            setPinpointHeading(headingRad);
+            try {
+                Thread.sleep(25);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+            if (updatePinpoint()) {
+                try {
+                    readBack = pinpoint.getPosition().getHeading(AngleUnit.RADIANS);
+                } catch (RuntimeException e) {
+                    readBack = Double.NaN;
+                }
+                if (Double.isFinite(readBack) && Math.abs(Math.toDegrees(
+                        AngleUnit.normalizeRadians(readBack - headingRad))) <= 1.0) {
+                    return readBack;
+                }
+            }
+        }
+        return readBack;
+    }
+
+    /** Writes used by the last setPinpointHeadingVerified() call (1-3). */
+    public int getLastHeadingWriteTries() {
+        return lastHeadingWriteTries;
     }
 
     /** Reads the Pinpoint; false if the read failed (e.g. I2C cable out). */

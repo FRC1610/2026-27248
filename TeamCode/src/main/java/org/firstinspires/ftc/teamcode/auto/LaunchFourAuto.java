@@ -7,6 +7,7 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.internal.system.AppUtil;
 import org.firstinspires.ftc.teamcode.AutoHandoff;
+import org.firstinspires.ftc.teamcode.HeadingLog;
 import org.firstinspires.ftc.teamcode.AutoLauncher;
 import org.firstinspires.ftc.teamcode.Constants;
 import org.firstinspires.ftc.teamcode.RobotHardware;
@@ -133,7 +134,13 @@ public class LaunchFourAuto extends LinearOpMode {
             if (started) {
                 AutoHandoff.save(lastHeadingRad, robot.getTurretPosition(),
                         robot.isFlowerWedgeUp());
+                HeadingLog.log("Launch 4", getRuntime(), "AUTO_END", lastHeadingRad,
+                        robot.readImuYawRadians(), lastHeadingRad, "PINPOINT",
+                        String.format(java.util.Locale.US, "handoff_deg=%.1f;turret=%.3f;wedge=%s",
+                                Math.toDegrees(lastHeadingRad), robot.getTurretPosition(),
+                                robot.isFlowerWedgeUp() ? "UP" : "DOWN"));
             }
+            HeadingLog.close();
             try {
                 robot.stopMechanisms();
             } finally {

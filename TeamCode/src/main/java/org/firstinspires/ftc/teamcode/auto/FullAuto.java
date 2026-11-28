@@ -24,6 +24,9 @@ import org.firstinspires.ftc.robotcore.internal.system.AppUtil;
 import org.firstinspires.ftc.teamcode.AutoHandoff;
 import org.firstinspires.ftc.teamcode.AutoLauncher;
 import org.firstinspires.ftc.teamcode.Constants;
+import org.firstinspires.ftc.teamcode.HeadingFusion;
+import org.firstinspires.ftc.teamcode.HeadingLog;
+import org.firstinspires.ftc.teamcode.HeadingMonitor;
 import org.firstinspires.ftc.teamcode.LaunchSequence;
 import org.firstinspires.ftc.teamcode.RobotHardware;
 import org.firstinspires.ftc.teamcode.ShootLog;
@@ -111,6 +114,17 @@ public class FullAuto extends LinearOpMode {
      * Pedro keeps the Pinpoint in field coordinates, so the start heading is subtracted.
      */
     private double handoffHeadingRad = Double.NaN;
+    /**
+     * Heading with the Control Hub IMU as backup (same HeadingFusion as Main 2026), in Pedro's
+     * field frame: the Pinpoint (through Pedro) normally, the IMU if the Pinpoint isn't ready or
+     * its heading jumps (e.g. it reset). Used for the turret's heading assist and the TeleOp
+     * handoff; a jump is also written back into Pedro's pose. Pedro's X/Y still come from the
+     * Pinpoint only.
+     */
+    private final HeadingFusion headingFusion = new HeadingFusion();
+    private double fusedHeadingRad = Double.NaN;
+    /** Heading events to heading_log.csv (shared with Main 2026). */
+    private final HeadingMonitor headingMonitor = new HeadingMonitor("Full Auto");
 
     private Pose start, point1, point2Start, point2, point3Start, point3, point4Start, point4, point4Control1, point5Start, point5, point6Start, point6, point7Start, point7;
 
@@ -240,6 +254,10 @@ public class FullAuto extends LinearOpMode {
                 instant(() -> {
                     intakeOn = false; // the launcher runs the intake itself
                     launchNumber++;
+                    Pose here = follower.pose();
+                    headingMonitor.log(autoTimer.seconds(), "LAUNCH_HEADING",
+                            String.format(Locale.US, "launch=%d;direction=%s;x=%.1f;y=%.1f",
+                                    launchNumber, direction, here.x(), here.y()));
                     retriesLeft[0] = Constants.AUTO_LAUNCH_EMPTY_RETRIES;
                     launcher.start(count, flywheelSetpointRpm, SHOOT_TIMEOUT_SEC, direction);
                 }),
@@ -317,6 +335,14 @@ public class FullAuto extends LinearOpMode {
             buildPoses(robot.isRedAlliance());
             follower.setPose(start);
             follower.update();
+            // IMU backup: the IMU (zeroed at INIT) is lined up to the start heading.
+            double startImu = robot.readImuYawRadians();
+            headingFusion.reset(start.heading(), Double.isFinite(startImu) ? startImu : 0);
+            headingMonitor.log(0, "AUTO_START", follower.pose().heading(), startImu,
+                    start.heading(), String.format(Locale.US,
+                            "alliance=%s;start_heading_deg=%.1f (field frame)",
+                            robot.isRedAlliance() ? "RED" : "BLUE",
+                            Math.toDegrees(start.heading())));
 
             autoTimer.reset();
             double lastLoopSec = autoTimer.seconds();
@@ -344,13 +370,14 @@ public class FullAuto extends LinearOpMode {
                 }
 
                 follower.update();
+                updateHeading(nowSec);
                 Scheduler.execute();
                 updateMechanisms(nowSec, dtSec);
 
-                // Heading for the TeleOp handoff, relative to the start pose.
-                double fieldHeading = follower.pose().heading();
-                if (Double.isFinite(fieldHeading)) {
-                    handoffHeadingRad = AngleUnit.normalizeRadians(fieldHeading - start.heading());
+                // Heading for the TeleOp handoff, relative to the start pose (IMU-backed).
+                if (Double.isFinite(fusedHeadingRad)) {
+                    handoffHeadingRad = AngleUnit.normalizeRadians(
+                            fusedHeadingRad - start.heading());
                 }
 
                 telemetry.addData("Time(s)", String.format(Locale.US, "%.1f", nowSec));
@@ -385,7 +412,28 @@ public class FullAuto extends LinearOpMode {
             if (started) {
                 AutoHandoff.save(handoffHeadingRad, robot.getTurretPosition(),
                         robot.isFlowerWedgeUp());
+                // heading_log.csv: how auto ended and exactly what was handed to TeleOp.
+                String reason = failsafeTriggered ? "failsafe (drove to point 7)"
+                        : routineAtPath7 ? "park path (routine reached path 7)"
+                        : "stopped mid-routine (driver stop or 30 s timer)";
+                double pedroHeading = Double.NaN;
+                String where = "";
+                if (follower != null) {
+                    Pose here = follower.pose();
+                    pedroHeading = here.heading();
+                    where = String.format(Locale.US, ";x=%.1f;y=%.1f", here.x(), here.y());
+                }
+                headingMonitor.log(autoTimer.seconds(), "AUTO_END", pedroHeading,
+                        robot.readImuYawRadians(), fusedHeadingRad, String.format(Locale.US,
+                                "reason=%s;handoff_deg=%.1f (start-relative);"
+                                        + "start_deg=%.1f;pinpoint_losses=%d;turret=%.3f;"
+                                        + "wedge=%s%s",
+                                reason, Math.toDegrees(handoffHeadingRad),
+                                start == null ? Double.NaN : Math.toDegrees(start.heading()),
+                                headingMonitor.getPinpointLosses(), robot.getTurretPosition(),
+                                robot.isFlowerWedgeUp() ? "UP" : "DOWN", where));
             }
+            HeadingLog.close();
             try {
                 robot.stopMechanisms();
                 robot.stopVision();
@@ -395,10 +443,41 @@ public class FullAuto extends LinearOpMode {
         }
     }
 
+    /**
+     * IMU-backed heading (field frame): Pedro's (Pinpoint) heading, or the IMU if the Pinpoint
+     * isn't ready or its heading jumps. On a jump HeadingFusion asks for the correct heading to
+     * be written back; it goes into Pedro's pose (X/Y kept as Pedro has them).
+     */
+    private void updateHeading(double nowSec) {
+        double imuYaw = robot.readImuYawRadians();
+        double pedroHeading = follower.pose().heading();
+        boolean pinpointOk = robot.isPinpointReady() && Double.isFinite(pedroHeading);
+        fusedHeadingRad = headingFusion.update(pinpointOk, pedroHeading, imuYaw);
+        headingMonitor.update(nowSec, pinpointOk, pedroHeading, imuYaw, fusedHeadingRad,
+                headingFusion.getSource());
+        double realign = headingFusion.takeRealignRequest();
+        if (Double.isFinite(realign)) {
+            Pose here = follower.pose();
+            double errorDeg = Math.abs(Math.toDegrees(
+                    AngleUnit.normalizeRadians(pedroHeading - realign)));
+            // Only a big jump (e.g. a Pinpoint reset) is written into Pedro's pose, so IMU lag
+            // during a fast turn can't disturb path following.
+            boolean write = errorDeg >= Constants.AUTO_HEADING_REALIGN_MIN_DEG;
+            headingMonitor.log(nowSec, write ? "PINPOINT_REALIGN" : "PINPOINT_DISAGREE",
+                    String.format(Locale.US, "pedro_heading_deg=%.1f;imu_based_deg=%.1f;"
+                                    + "error_deg=%.1f;written=%b;x=%.1f;y=%.1f",
+                            Math.toDegrees(pedroHeading), Math.toDegrees(realign), errorDeg,
+                            write, here.x(), here.y()));
+            if (write) {
+                follower.setPose(poseFactory.of(here.x(), here.y(), Math.toDegrees(realign)));
+            }
+        }
+    }
+
     private void updateMechanisms(double nowSec, double dtSec) {
         // During a launch, AutoLauncher drives the turret, flywheel, uptake and intake.
         if (!launcher.isFinished()) {
-            launcher.update(nowSec, dtSec, follower.pose().heading());
+            launcher.update(nowSec, dtSec, fusedHeadingRad);
             return;
         }
 

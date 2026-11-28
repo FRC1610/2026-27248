@@ -192,6 +192,13 @@ public final class Constants {
      * intake-to-beam loads take 0.15-0.5 s.
      */
     public static final double AUTO_EMPTY_CONFIRM_SEC = 1.0;
+    /**
+     * FullAuto IMU backup: the IMU-based heading is written back into Pedro's pose only when it
+     * differs from Pedro's (Pinpoint) heading by at least this much (deg), i.e. a Pinpoint reset,
+     * not IMU lag during a fast turn. Smaller disagreements still switch the turret assist and
+     * the TeleOp handoff to the IMU-based heading.
+     */
+    public static final double AUTO_HEADING_REALIGN_MIN_DEG = 45.0;
     /** Extra launch attempts (FullAuto) when a launch ends without confirming the robot empty. */
     public static final int AUTO_LAUNCH_EMPTY_RETRIES = 1;
     /** Time limit (s) for each extra launch attempt. */
