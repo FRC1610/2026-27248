@@ -12,7 +12,6 @@ import static com.pedropathing.ivy.commands.Commands.*;
 import static com.pedropathing.ivy.groups.Groups.sequential;
 import static com.pedropathing.ivy.pedro.PedroCommands.follow;
 
-import com.qualcomm.hardware.limelightvision.LLResult;
 import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
@@ -21,32 +20,39 @@ import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
+import org.firstinspires.ftc.teamcode.AutoLauncher;
 import org.firstinspires.ftc.teamcode.Constants;
-import org.firstinspires.ftc.teamcode.RobotHardware;
 import org.firstinspires.ftc.teamcode.LaunchSequence;
-import org.firstinspires.ftc.teamcode.TurretTracker;
+import org.firstinspires.ftc.teamcode.RobotHardware;
+import org.firstinspires.ftc.teamcode.TurretDirection;
 
 import java.util.Locale;
 import java.util.function.BooleanSupplier;
 
-/// TODO: add more comments i rushed this and didn't add many
-
+/**
+ * Full autonomous with Pedro paths. Both launches use {@link AutoLauncher} (turret swing, aim,
+ * the same LaunchSequence as Main 2026; ends early if the robot runs out of balls):
+ * <ol>
+ *   <li>Launch 1, turret FORWARD: the preloaded balls, before moving.
+ *   <li>Path 1, wedge down; path 2 with the intake on; path 3, wedge up, intake off.
+ *   <li>Path 4: the robot ends up backwards, so the turret is pre-turned to REVERSE while
+ *       driving; then launch 2, turret REVERSE.
+ *   <li>Path 5, wedge down, path 6.
+ * </ol>
+ * At AUTO_END_SEC a failsafe abandons the routine (stopping any launch) and drives to point 7.
+ */
 @SuppressWarnings("unused")
 @Autonomous(name = "Full Auto", group = "Autonomous")
 public class FullAuto extends LinearOpMode {
     /** Once this time is reached the auto will abandon what it's doing to go to the end point */
     private static final double AUTO_END_SEC = 27.0;
 
-    /** Amount of shots that should be shot */
+    /** Most shots per launch (a launch ends early if the robot runs out of balls). */
     private static final int SHOTS = 4;
-    /** How long to wait for shooting until we abandon it. */
+    /** Longest time (s) for one launch, turret swing and aim included. */
     private static final double SHOOT_TIMEOUT_SEC = 9.0;
 
     private static final double FAR_FLYWHEEL_RPM = Constants.FLYWHEEL_DEFAULT_RPM;
-
-    private static final double TURRET_SEARCH_ANGLE_DEG = -180.0;
-    private static final double TURRET_LOCK_TIMEOUT_SEC = 1.5;
-    private static final double TURRET_SETTLE_MS = 300;
 
     private static final double WEDGE_MOVE_MS = 400;
     private static final double INTAKE_DWELL_MS = 1_000;
@@ -55,27 +61,27 @@ public class FullAuto extends LinearOpMode {
     private Follower follower;
     private final PoseFactory poseFactory = PoseFactory.degrees();
 
-    private LaunchSequence shootSequence;
-    private TurretTracker turretTracker;
+    private AutoLauncher launcher;
+    /** Loading only (intake + uptake stage a ball at the beam) between launches. */
+    private LaunchSequence loadSequence;
     private final ElapsedTime autoTimer = new ElapsedTime();
 
     private boolean flywheelOn = false;
     private double flywheelSetpointRpm = Constants.FLYWHEEL_DEFAULT_RPM;
-    private boolean shootRequested = false;
     private boolean intakeOn = false;
-    private boolean turretTrackingOn = true;
-    private int shotsAtStart = 0;
-    private double lastShotProgressSec = 0.0;
+    /** Turret position held between launches (pre-turned before a REVERSE launch). */
+    private double turretHoldPosition = Constants.TURRET_HOLD_POSITION;
+    private int launchNumber = 0;
+    private String lastLaunchSummary = "-";
     private boolean routineAtPath7 = false;
     private boolean failsafeTriggered = false;
 
     private Pose start, point1, point2Start, point2, point3Start, point3, point4Start, point4, point4Control1, point5Start, point5, point6Start, point6, point7Start, point7;
-    private double turretSearchAngleDeg = TURRET_SEARCH_ANGLE_DEG;
 
     public Command autoRoutine() {
         return sequential(
-                // shoot the preloaded balls before moving
-                lockOnAndShoot(SHOTS, TurretTracker.positionToAngle(Constants.TURRET_HOLD_POSITION)),
+                // launch 1: the preloaded balls, turret forward, before moving
+                launch(SHOTS, TurretDirection.FORWARD),
 
                 // path 1, then drop the wedge
                 follow(follower, path1()),
@@ -92,16 +98,15 @@ public class FullAuto extends LinearOpMode {
                 wedge(true),
                 instant(() -> intakeOn = false),
 
-                // path 4: the robot ends up backwards, so swing the turret around to find the hive while driving, then shoot
+                // path 4: the robot ends up backwards, so turn the turret to REVERSE while
+                // driving, then launch 2 (turret reverse)
                 instant(() -> {
                     flywheelSetpointRpm = FAR_FLYWHEEL_RPM;
-                    startTurretSearch();
+                    turretHoldPosition = TurretDirection.REVERSE.servoPosition();
                 }),
                 follow(follower, path4()),
                 waitForArrival(point4, 4.0, 3.0),
-                instant(() -> intakeOn = true),
-                lockOnAndShoot(SHOTS, turretSearchAngleDeg),
-                instant(() -> intakeOn = false),
+                launch(SHOTS, TurretDirection.REVERSE),
 
                 // path 5: wait until actually at point5 before dropping wedge / intaking
                 follow(follower, path5()),
@@ -111,9 +116,9 @@ public class FullAuto extends LinearOpMode {
                 follow(follower, path6())
 //                waitMs(INTAKE_DWELL_MS),
 //
-//                // stop the intake and shoot (the shoot sequence runs the intake itself as needed)
+//                // stop the intake and launch again (the launcher runs the intake itself)
 //                instant(() -> intakeOn = false),
-//                lockOnAndShoot(SHOTS, turretSearchAngleDeg),
+//                launch(SHOTS, TurretDirection.REVERSE),
 //
 //                // back to path 5, wedge up, then park with path 7
 //                follow(follower, path5()),
@@ -138,16 +143,6 @@ public class FullAuto extends LinearOpMode {
         );
     }
 
-    @SuppressWarnings("SameParameterValue")
-    private Command lockOnAndShoot(int count, double startAngleDeg) {
-        return sequential(
-                instant(() -> { if (!turretTrackingOn) startTurretTracking(startAngleDeg); }),
-                waitUntilOrTimeout(() -> turretTracker.getState() == TurretTracker.State.TRACKING, TURRET_LOCK_TIMEOUT_SEC),
-                waitMs(TURRET_SETTLE_MS),
-                shoot(count)
-        );
-    }
-
     private Command waitForArrival(Pose target, double tolerance, double timeoutSeconds) {
         return waitUntilOrTimeout(() -> {
             Pose current = follower.pose();
@@ -155,30 +150,27 @@ public class FullAuto extends LinearOpMode {
         }, timeoutSeconds);
     }
 
-    private Command shoot(int count) {
+    /**
+     * One AutoLauncher launch: swing the turret to the direction, aim, launch up to count balls.
+     * Finishes when the launcher does (all shots, out of balls, stuck or SHOOT_TIMEOUT_SEC); the
+     * flywheel keeps spinning and the turret holds the launch direction afterwards.
+     */
+    private Command launch(int count, TurretDirection direction) {
         return sequential(
                 instant(() -> {
-                    shotsAtStart = shootSequence.getShots();
-                    shootRequested = true;
-                    lastShotProgressSec = autoTimer.seconds();
+                    intakeOn = false; // the launcher runs the intake itself
+                    launchNumber++;
+                    launcher.start(count, flywheelSetpointRpm, SHOOT_TIMEOUT_SEC, direction);
                 }),
-
-                waitUntilOrTimeout(() -> shootSequence.getShots() - shotsAtStart >= count, SHOOT_TIMEOUT_SEC),
-
+                waitUntil(() -> launcher.isFinished()),
                 instant(() -> {
-                    shootRequested = false;
-                    turretTrackingOn = false;
+                    lastLaunchSummary = launchNumber + ": " + launcher.getSummary();
+                    launcher.stop(true); // keep the flywheel spinning
+                    turretHoldPosition = direction.servoPosition();
+                    // Start loading fresh: the launcher fired the balls this one knew about.
+                    loadSequence = new LaunchSequence(robot.isBallAtUptake());
                 })
         );
-    }
-
-    private void startTurretTracking(double startAngleDeg) {
-        turretTrackingOn = true;
-        turretTracker = new TurretTracker(TurretTracker.angleToPosition(startAngleDeg));
-    }
-
-    private void startTurretSearch() {
-        startTurretTracking(TurretTracker.positionToAngle(Constants.TURRET_HOLD_POSITION));
     }
 
     @Override
@@ -199,8 +191,8 @@ public class FullAuto extends LinearOpMode {
 
             robot.setFlowerWedgePosition(Constants.FLOWER_WEDGE_UP);
             robot.setTurretPosition(Constants.TURRET_HOLD_POSITION);
-            turretTracker = new TurretTracker(Constants.TURRET_HOLD_POSITION);
-            shootSequence = new LaunchSequence(robot.isBallAtUptake());
+            launcher = new AutoLauncher(robot, null);
+            loadSequence = new LaunchSequence(robot.isBallAtUptake());
 
             while (opModeInInit()) {
                 robot.selectAllianceLimelightPipeline();
@@ -229,7 +221,7 @@ public class FullAuto extends LinearOpMode {
                 if (!failsafeTriggered && !routineAtPath7 && nowSec >= AUTO_END_SEC) {
                     failsafeTriggered = true;
                     Scheduler.reset();
-                    shootRequested = false;
+                    if (!launcher.isFinished()) launcher.stop(true);
                     intakeOn = false;
                     robot.setFlowerWedgePosition(Constants.FLOWER_WEDGE_UP);
                     Pose here = follower.pose();
@@ -238,21 +230,22 @@ public class FullAuto extends LinearOpMode {
 
                 follower.update();
                 Scheduler.execute();
-                updateMechanisms(dtSec);
+                updateMechanisms(nowSec, dtSec);
 
                 telemetry.addData("Time(s)", String.format(Locale.US, "%.1f", nowSec));
                 if (failsafeTriggered) telemetry.addLine("!! FAILSAFE ACTIVATED !!");
-                telemetry.addData("Shots", "%d (start %d)", shootSequence.getShots(), shotsAtStart);
-                telemetry.addData("Shoot req / intakeOn", "%b / %b", shootRequested, intakeOn);
-                telemetry.addData("Shoot state", shootSequence.getState());
-                telemetry.addData("Ball at uptake / pending", "%b / %b",
-                        robot.isBallAtUptake(), shootSequence.isBallPending());
-                telemetry.addData("Turret Angle", turretTracker.getCommandedAngleDeg());
-                telemetry.addData("Turret Aim", turretTracker.getAimAngleDeg());
-                telemetry.addData("Turret Min", turretTracker.getMinAngleDeg());
-                telemetry.addData("Turret Max", turretTracker.getMaxAngleDeg());
-                telemetry.addData("Sec since shot progress", String.format(Locale.US, "%.2f", nowSec - lastShotProgressSec));
-                telemetry.addData("Turret", turretTracker.getState());
+                if (!launcher.isFinished()) {
+                    telemetry.addData("Launch " + launchNumber, "%s (%s)",
+                            launcher.getSummary(), launcher.getDirection());
+                    telemetry.addData("Launch state", launcher.getState());
+                    telemetry.addData("Turret", launcher.getTurretStatus());
+                } else {
+                    telemetry.addData("Last launch", lastLaunchSummary);
+                    telemetry.addData("Intake on / ball at uptake", "%b / %b",
+                            intakeOn, robot.isBallAtUptake());
+                }
+                telemetry.addData("Flywheel (RPM)", "%.0f / %.0f", robot.getFlywheelRpm(),
+                        flywheelOn ? flywheelSetpointRpm : 0);
                 telemetry.addData("x", follower.pose().x());
                 telemetry.addData("y", follower.pose().y());
                 telemetry.addData("heading", follower.pose().heading());
@@ -268,78 +261,29 @@ public class FullAuto extends LinearOpMode {
         }
     }
 
-    private void updateMechanisms(double dtSec) {
-        robot.selectAllianceLimelightPipeline();
-        robot.refreshLimelightResult();
-        LLResult vision = robot.getLatestLimelightResult();
+    private void updateMechanisms(double nowSec, double dtSec) {
+        // During a launch, AutoLauncher drives the turret, flywheel, uptake and intake.
+        if (!launcher.isFinished()) {
+            launcher.update(nowSec, dtSec, follower.pose().heading());
+            return;
+        }
 
-        // flywheel
+        // Between launches: flywheel at its setpoint, turret held, intake loads to the beam.
         robot.setFlywheelRpm(flywheelOn ? flywheelSetpointRpm : 0);
         double flywheelRpm = robot.getFlywheelRpm();
+        robot.setTurretPosition(turretHoldPosition);
 
-        // turret. only heading changes matter to the tracker
-        if (turretTrackingOn && !TurretTracker.isLimelightReceiving(vision)) {
-            robot.setTurretPosition(turretTracker.limelightLost());
-        } else if (turretTrackingOn) {
-            boolean targetVisible = vision.isValid()
-                    && vision.getPipelineIndex() == robot.getSelectedVisionPipeline()
-                    && vision.getStaleness() <= Constants.TURRET_MAX_VISION_AGE_MS;
-            robot.setTurretPosition(turretTracker.update(
-                    follower.pose().heading(),
-                    targetVisible,
-                    targetVisible ? vision.getTx() : Double.NaN,
-                    vision.getControlHubTimeStampNanos(),
-                    0, dtSec)
-            );
-        } else {
-            robot.setTurretPosition(Constants.TURRET_HOLD_POSITION);
-        }
-
-        // shooting and loading
         boolean ballPresent = robot.isBallAtUptake();
-        boolean shootActive = shootRequested && flywheelOn;
         double driverIntakePower = intakeOn ? 1.0 : 0.0;
-        double indexerTargetRpm = Constants.UPTAKE_MAX_RPM * Constants.UPTAKE_DEFAULT_SPEED_PERCENT / 100.0;
         double indexerLoadRpm = Constants.UPTAKE_MAX_RPM * Constants.UPTAKE_LOAD_SPEED_PERCENT / 100.0;
-
-        LaunchSequence.State shootState = shootSequence.update(ballPresent, shootActive,
-                driverIntakePower > 0,
-                flywheelOn ? flywheelSetpointRpm : 0,
-                flywheelRpm, dtSec
-        );
-
-        double intakePower;
-        switch (shootState) {
-            case LOADING:
-                robot.setUptakeLoadRpm(indexerLoadRpm);
-                intakePower = shootActive ? Constants.SHOOT_INTAKE_POWER : driverIntakePower;
-                break;
-            case FEEDING:
-                robot.setUptakeRpm(indexerTargetRpm);
-                intakePower = shootSequence.isIntakeNudging() ? Constants.SHOOT_NUDGE_INTAKE_POWER : 0;
-                break;
-            case REVERSING:
-                robot.setUptakePower(Constants.UPTAKE_UNJAM_POWER);
-                intakePower = 0;
-                break;
-            case PUSHING:
-                robot.setUptakePower(Constants.UPTAKE_STUCK_PUSH_POWER);
-                intakePower = shootSequence.isIntakeNudging() ? Constants.SHOOT_NUDGE_INTAKE_POWER : 0;
-                break;
-            case WAITING:
-            case SETTLING:
-            case STUCK:
-                robot.setUptakePower(0);
-                intakePower = 0;
-                break;
-            case HOLDING:
-            case IDLE:
-            default:
-                robot.setUptakePower(0);
-                intakePower = driverIntakePower;
-                break;
+        LaunchSequence.State loadState = loadSequence.update(ballPresent, false,
+                driverIntakePower > 0, flywheelOn ? flywheelSetpointRpm : 0, flywheelRpm, dtSec);
+        if (loadState == LaunchSequence.State.LOADING) {
+            robot.setUptakeLoadRpm(indexerLoadRpm);
+        } else {
+            robot.setUptakePower(0);
         }
-        robot.setIntakePower(intakePower);
+        robot.setIntakePower(driverIntakePower);
     }
 
     private Pose pose(double x, double y, double headingDegrees, boolean red) {
@@ -364,8 +308,6 @@ public class FullAuto extends LinearOpMode {
         point6 = pose(94.434, 13.8336, -90, red);
         point7Start = point6;
         point7 = pose(132.924, 21.2809, 180, red);
-        turretSearchAngleDeg = TURRET_SEARCH_ANGLE_DEG;
-        //turretSearchAngleDeg = red ? -TURRET_SEARCH_ANGLE_DEG : TURRET_SEARCH_ANGLE_DEG;
     }
 
     public Path path1() {
