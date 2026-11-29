@@ -210,6 +210,20 @@ public final class Constants {
     public static final int AUTO_LAUNCH_EMPTY_RETRIES = 1;
     /** Time limit (s) for each extra launch attempt. */
     public static final double AUTO_LAUNCH_RETRY_TIMEOUT_SEC = 4.0;
+    /**
+     * Park timeout (s into auto, FullAuto): at this time the routine is abandoned (any launch
+     * stopped) and the robot drives to the park pose. Default; adjustable during INIT with
+     * gamepad1 d-pad up/down in AUTO_PARK_TIMEOUT_STEP_SEC steps, within MIN..MAX.
+     */
+    public static final double AUTO_PARK_TIMEOUT_DEFAULT_SEC = 26.0;
+    public static final double AUTO_PARK_TIMEOUT_STEP_SEC = 1.0;
+    public static final double AUTO_PARK_TIMEOUT_MIN_SEC = 5.0;
+    public static final double AUTO_PARK_TIMEOUT_MAX_SEC = 29.0;
+    /**
+     * Park position choice during INIT (gamepad1 d-pad left/right). Disabled until a park-left
+     * path exists: while false, the robot always parks RIGHT.
+     */
+    public static final boolean AUTO_PARK_POSITION_SELECT_ENABLED = false;
 
     // ---- Uptake beam sensor (indexBeam1) ----
     /**

@@ -61,8 +61,11 @@ import java.util.function.BooleanSupplier;
  *       REVERSE (flywheel off after).
  *   <li>primaryFlower2IntaketoParkRight (park).
  * </ol>
- * At AUTO_END_SEC a failsafe abandons the routine (stopping any launch) and drives to the park
- * pose (primaryFlower2IntaketoParkRight's end). Poses: auto-paths/Primary-Auto-Path.pp.json.
+ * <p><b>Park timeout (both modes):</b> at the park timeout (set during INIT with gamepad1 d-pad
+ * up/down, default AUTO_PARK_TIMEOUT_DEFAULT_SEC) a failsafe abandons the routine (stopping any
+ * launch, or SECONDARY's wait for a target) and drives straight to the park pose
+ * (primaryFlower2IntaketoParkRight's or secondaryFlower2toParkRight's end), unless the routine
+ * has already started its park path. Poses: auto-paths/Primary-Auto-Path.pp.json.
  *
  * <p><b>Possession guard (max 4 balls):</b> each launch only counts as finished-empty once the
  * beam has seen no further ball after the 4th shot (AutoLauncher, AUTO_EMPTY_CONFIRM_SEC; extra
@@ -84,8 +87,19 @@ import java.util.function.BooleanSupplier;
 @SuppressWarnings("unused")
 @Autonomous(name = "Full Auto", group = "Autonomous", preselectTeleOp = "Main 2026")
 public class FullAuto extends LinearOpMode {
-    /** Once this time is reached the auto will abandon what it's doing to go to the end point */
-    private static final double AUTO_END_SEC = 27.0;
+    /**
+     * Park timeout (s into auto): at this time the auto abandons what it's doing and drives to
+     * the park pose. Set during INIT (gamepad1 d-pad up/down).
+     */
+    private double parkTimeoutSec = Constants.AUTO_PARK_TIMEOUT_DEFAULT_SEC;
+
+    /** Where to park. Only RIGHT has a path; LEFT is selectable once one is built. */
+    public enum ParkPosition { RIGHT, LEFT }
+    /**
+     * Park position (gamepad1 d-pad left/right during INIT, only if
+     * AUTO_PARK_POSITION_SELECT_ENABLED). Not used yet: every park goes RIGHT.
+     */
+    private ParkPosition parkPosition = ParkPosition.RIGHT;
 
     /** Most shots per launch (a launch ends early if the robot runs out of balls). */
     private static final int SHOTS = 4;
@@ -197,8 +211,8 @@ public class FullAuto extends LinearOpMode {
      * SECONDARY: flywheel off and turret held forward, wait until the Limelight sees a valid
      * target on the alliance pipeline, then spin up and launch the preloaded balls (turret
      * FORWARD), then drive: pull forward, flower 2 staging, park right (Secondary-Path.pp.json).
-     * Nothing moves before the target is seen: if no target is ever seen, the robot keeps waiting
-     * at the start (holding its balls) and does not park.
+     * Nothing moves before the target is seen; at the park timeout the robot stops waiting (or
+     * launching) and drives straight to the park pose (holding any balls not launched).
      */
     public Command secondaryRoutine() {
         return sequential(
@@ -229,6 +243,15 @@ public class FullAuto extends LinearOpMode {
                 follow(follower, secondaryFlower2toParkRight()),
                 waitForArrival(secondaryFlower2toParkRight, 1.5, 2.0)
         );
+    }
+
+    /**
+     * Park pose for the park-timeout failsafe: this mode's park-right end pose. ParkPosition.LEFT
+     * has no path yet, so it parks RIGHT too.
+     */
+    private Pose parkPose() {
+        return autoMode == AutoMode.SECONDARY
+                ? secondaryFlower2toParkRight : primaryFlower2IntaketoParkRight;
     }
 
     /** A fresh, valid Limelight result from the alliance pipeline (reads the Limelight). */
@@ -419,7 +442,7 @@ public class FullAuto extends LinearOpMode {
                     if (!launcher.isFinished()) return false;
                     double nowSec = autoTimer.seconds();
                     if (launcher.isConfirmedEmpty() || retriesLeft[0] <= 0
-                            || nowSec + Constants.AUTO_LAUNCH_RETRY_TIMEOUT_SEC > AUTO_END_SEC) {
+                            || nowSec + Constants.AUTO_LAUNCH_RETRY_TIMEOUT_SEC > parkTimeoutSec) {
                         return true;
                     }
                     retriesLeft[0]--;
@@ -478,7 +501,26 @@ public class FullAuto extends LinearOpMode {
             loadSequence = new LaunchSequence(robot.isBallAtUptake());
 
             // INIT: alliance, start side and the routine they select follow the switches live.
+            // gamepad1 d-pad up/down: park timeout; left/right: park position (if enabled).
+            boolean dpadUpWas = false, dpadDownWas = false;
+            boolean dpadLeftWas = false, dpadRightWas = false;
             while (opModeInInit()) {
+                if (gamepad1.dpad_up && !dpadUpWas) {
+                    parkTimeoutSec += Constants.AUTO_PARK_TIMEOUT_STEP_SEC;
+                }
+                if (gamepad1.dpad_down && !dpadDownWas) {
+                    parkTimeoutSec -= Constants.AUTO_PARK_TIMEOUT_STEP_SEC;
+                }
+                parkTimeoutSec = Math.max(Constants.AUTO_PARK_TIMEOUT_MIN_SEC,
+                        Math.min(Constants.AUTO_PARK_TIMEOUT_MAX_SEC, parkTimeoutSec));
+                if (Constants.AUTO_PARK_POSITION_SELECT_ENABLED) {
+                    if (gamepad1.dpad_left && !dpadLeftWas) parkPosition = ParkPosition.LEFT;
+                    if (gamepad1.dpad_right && !dpadRightWas) parkPosition = ParkPosition.RIGHT;
+                }
+                dpadUpWas = gamepad1.dpad_up;
+                dpadDownWas = gamepad1.dpad_down;
+                dpadLeftWas = gamepad1.dpad_left;
+                dpadRightWas = gamepad1.dpad_right;
                 // Auto uses the side pipelines (only the tags we aim at); TeleOp keeps 8 / 9.
                 robot.selectLimelightPipeline(robot.getStartSidePipeline());
                 robot.lights.showAlliance(robot.isRedAlliance());
@@ -491,6 +533,12 @@ public class FullAuto extends LinearOpMode {
                 telemetry.addLine(mode == AutoMode.PRIMARY
                         ? "PRIMARY: full path routine (hive already tipped up)"
                         : "SECONDARY: wait for Limelight target, launch 4, then park.");
+                telemetry.addData("Park timeout", "%.0f s (gp1 d-pad up/down)", parkTimeoutSec);
+                if (Constants.AUTO_PARK_POSITION_SELECT_ENABLED) {
+                    telemetry.addData("Park position", "%s (gp1 d-pad left/right)%s",
+                            parkPosition, parkPosition == ParkPosition.LEFT
+                                    ? " - NO LEFT PATH YET, will park RIGHT" : "");
+                }
                 telemetry.update();
                 idle();
             }
@@ -519,8 +567,9 @@ public class FullAuto extends LinearOpMode {
                             robot.getStartPositionName(), autoMode,
                             Math.toDegrees(start.heading())));
             shootLog.note(0, "AUTO_MODE", String.format(Locale.US, "mode=%s;alliance=%s;"
-                            + "start_side=%s", autoMode,
-                    robot.isRedAlliance() ? "RED" : "BLUE", robot.getStartPositionName()),
+                            + "start_side=%s;park_timeout_s=%.0f;park=%s", autoMode,
+                    robot.isRedAlliance() ? "RED" : "BLUE", robot.getStartPositionName(),
+                    parkTimeoutSec, parkPosition),
                     flywheelSetpointRpm, robot.getFlywheelRpm());
 
             autoTimer.reset();
@@ -535,21 +584,23 @@ public class FullAuto extends LinearOpMode {
                 double dtSec = nowSec - lastLoopSec;
                 lastLoopSec = nowSec;
 
-                // failsafe (PRIMARY only: SECONDARY only drives after its launch)
-                if (autoMode == AutoMode.PRIMARY && !failsafeTriggered && !routineAtPath7
-                        && nowSec >= AUTO_END_SEC) {
+                // Park timeout failsafe (both modes), unless the park path already started.
+                if (!failsafeTriggered && !routineAtPath7 && nowSec >= parkTimeoutSec) {
                     failsafeTriggered = true;
                     shootLog.note(nowSec, "FAILSAFE", String.format(Locale.US,
-                                    "launch_running=%b;x=%.1f;y=%.1f", !launcher.isFinished(),
+                                    "park_timeout_s=%.0f;launch_running=%b;"
+                                            + "waiting_for_target=%b;x=%.1f;y=%.1f",
+                                    parkTimeoutSec, !launcher.isFinished(), waitingForTarget,
                                     follower.pose().x(), follower.pose().y()),
                             flywheelSetpointRpm, robot.getFlywheelRpm());
                     Scheduler.reset();
                     if (!launcher.isFinished()) launcher.stop(true);
+                    waitingForTarget = false;
                     intakeOn = false;
                     robot.setFlowerWedgePosition(Constants.FLOWER_WEDGE_UP);
+                    Pose park = parkPose();
                     Pose here = follower.pose();
-                    schedule(follow(follower, Paths.line(here, primaryFlower2IntaketoParkRight)
-                            .linear(here, primaryFlower2IntaketoParkRight)));
+                    schedule(follow(follower, Paths.line(here, park).linear(here, park)));
                 }
 
                 follower.update();
@@ -602,12 +653,14 @@ public class FullAuto extends LinearOpMode {
                 AutoHandoff.save(handoffHeadingRad, robot.getTurretPosition(),
                         robot.isFlowerWedgeUp());
                 // heading_log.csv: how auto ended and exactly what was handed to TeleOp.
-                String reason = autoMode == AutoMode.SECONDARY
+                String reason = failsafeTriggered
+                        ? String.format(Locale.US, "park timeout at %.0f s (drove to park %s)",
+                        parkTimeoutSec, ParkPosition.RIGHT)
+                        : autoMode == AutoMode.SECONDARY
                         ? (waitingForTarget ? "secondary: never saw a target (no launch, no park)"
                         : routineAtPath7 ? "secondary: launched, park path started"
                         : secondaryDriving ? "secondary: launched, stopped while driving"
                         : "secondary: stopped during the launch")
-                        : failsafeTriggered ? "failsafe (drove to park right)"
                         : routineAtPath7 ? "park path (routine reached primaryFlower2IntaketoParkRight)"
                         : "stopped mid-routine (driver stop or 30 s timer)";
                 double pedroHeading = Double.NaN;
@@ -647,9 +700,12 @@ public class FullAuto extends LinearOpMode {
         double pedroHeading = follower.pose().heading();
         boolean pinpointOk = robot.isPinpointReady() && Double.isFinite(pedroHeading);
         fusedHeadingRad = headingFusion.update(pinpointOk, pedroHeading, imuYaw);
-        headingMonitor.update(nowSec, pinpointOk, pedroHeading, imuYaw, fusedHeadingRad,
-                headingFusion.getSource(), robot::getPinpointStatusName,
-                robot::getPinpointDiagnostics);
+        // Not once stop is requested: a Pinpoint shutting down is not a real dropout.
+        if (!isStopRequested()) {
+            headingMonitor.update(nowSec, pinpointOk, pedroHeading, imuYaw, fusedHeadingRad,
+                    headingFusion.getSource(), robot::getPinpointStatusName,
+                    robot::getPinpointDiagnostics);
+        }
         double realign = headingFusion.takeRealignRequest();
         if (Double.isFinite(realign)) {
             Pose here = follower.pose();
