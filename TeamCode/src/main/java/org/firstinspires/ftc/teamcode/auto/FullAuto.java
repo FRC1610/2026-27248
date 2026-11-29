@@ -1,0 +1,862 @@
+package org.firstinspires.ftc.teamcode.auto;
+
+import com.pedropathing.api.Paths;
+import com.pedropathing.api.PoseFactory;
+import com.pedropathing.follower.Follower;
+import com.pedropathing.math.Pose;
+import com.pedropathing.paths.Path;
+import com.pedropathing.ivy.Command;
+import com.pedropathing.ivy.Scheduler;
+import static com.pedropathing.ivy.Scheduler.schedule;
+import static com.pedropathing.ivy.commands.Commands.*;
+import static com.pedropathing.ivy.groups.Groups.race;
+import static com.pedropathing.ivy.groups.Groups.sequential;
+
+import com.pedropathing.algorithm.ForesightConfig;
+import com.pedropathing.config.Modifier;
+import static com.pedropathing.ivy.pedro.PedroCommands.follow;
+
+import com.qualcomm.hardware.limelightvision.LLResult;
+import com.qualcomm.hardware.lynx.LynxModule;
+import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
+import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.util.ElapsedTime;
+
+import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
+import org.firstinspires.ftc.robotcore.internal.system.AppUtil;
+import org.firstinspires.ftc.teamcode.AutoHandoff;
+import org.firstinspires.ftc.teamcode.AutoLauncher;
+import org.firstinspires.ftc.teamcode.Constants;
+import org.firstinspires.ftc.teamcode.HeadingFusion;
+import org.firstinspires.ftc.teamcode.HeadingLog;
+import org.firstinspires.ftc.teamcode.HeadingMonitor;
+import org.firstinspires.ftc.teamcode.LaunchSequence;
+import org.firstinspires.ftc.teamcode.RobotHardware;
+import org.firstinspires.ftc.teamcode.ShootLog;
+import org.firstinspires.ftc.teamcode.TurretDirection;
+
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+import java.util.function.BooleanSupplier;
+
+/**
+ * Autonomous, routine picked from the alliance and start-position switches (shown during INIT):
+ * PRIMARY (Blue Scoring, Red Audience; the hive is already tipped up) runs the path routine
+ * below; SECONDARY (Blue Audience, Red Scoring) waits until the Limelight sees a valid target,
+ * then launches the preloaded balls, then drives to park (secondaryStarttoPullForwardRotate,
+ * secondaryFlower2Staging, secondaryFlower2toParkRight; see {@link AutoMode}).
+ *
+ * <p>PRIMARY: full autonomous with Pedro paths. Both launches use {@link AutoLauncher} (turret swing, aim,
+ * the same LaunchSequence as Main 2026; ends early if the robot runs out of balls):
+ * <ol>
+ *   <li>Launch 1, turret FORWARD: the preloaded balls, before moving.
+ *   <li>primaryStarttoFlower1Staging, wedge down; primaryFlower1StagingtoFlower1Intake with the intake
+ *       on; primaryFlower1IntaketoFlower1Staging, wedge up, intake off.
+ *   <li>primaryFlower1StagingtoFlower2: the robot ends up backwards, so the turret is pre-turned to
+ *       REVERSE while driving; then launch 2, turret REVERSE.
+ *   <li>primaryFlower2toFlower2Staging, wedge down, primaryFlower2StagingtoFlower2Intake; launch 3, turret
+ *       REVERSE (flywheel off after).
+ *   <li>primaryFlower2IntaketoParkRight (park).
+ * </ol>
+ * <p><b>Park timeout (both modes):</b> at the park timeout (set during INIT with gamepad1 d-pad
+ * up/down, default AUTO_PARK_TIMEOUT_DEFAULT_SEC) a failsafe abandons the routine (stopping any
+ * launch, or SECONDARY's wait for a target) and drives straight to the park pose
+ * (primaryFlower2IntaketoParkRight's or secondaryFlower2toParkRight's end), unless the routine
+ * has already started its park path. Poses: auto-paths/Primary-Auto-Path.pp.json.
+ *
+ * <p><b>Possession guard (max 4 balls):</b> each launch only counts as finished-empty once the
+ * beam has seen no further ball after the 4th shot (AutoLauncher, AUTO_EMPTY_CONFIRM_SEC; extra
+ * balls found are launched too). A launch that ends STUCK or TIMEOUT is retried
+ * (AUTO_LAUNCH_EMPTY_RETRIES, time allowing); if the robot still isn't confirmed empty, the next
+ * collection steps (flower wedge down, intake on) are skipped, logged as POSSESSION_GUARD /
+ * COLLECT_SKIPPED.
+ *
+ * <p>Logs both launches to /sdcard/FIRST/data/shoot_events_fullauto_&lt;time&gt;.csv (every
+ * launch step: LAUNCH_START, SWING_DONE, TURRET, AIMED, STATE, BEAM_*, SHOT, NUDGE, UNJAM,
+ * WAIT_NEXT_BALL, NEXT_BALL, LAUNCH_END, plus FAILSAFE) and shots_fullauto_&lt;time&gt;.csv
+ * (one row per shot); each launch is one burst.
+ *
+ * <p>When the OpMode ends (or is stopped early) it hands the heading, turret position and
+ * flower wedge UP/DOWN state to Main 2026 (AutoHandoff), which is preselected on the Driver
+ * Station. The heading is relative to the start pose (0 = the robot's facing at the start of the
+ * match), the frame Main 2026 adds its start offset to.
+ */
+@SuppressWarnings("unused")
+@Autonomous(name = "Full Auto", group = "Autonomous", preselectTeleOp = "Main 2026")
+public class FullAuto extends LinearOpMode {
+    /**
+     * Park timeout (s into auto): at this time the auto abandons what it's doing and drives to
+     * the park pose. Set during INIT (gamepad1 d-pad up/down).
+     */
+    private double parkTimeoutSec = Constants.AUTO_PARK_TIMEOUT_DEFAULT_SEC;
+
+    /** Where to park. Only RIGHT has a path; LEFT is selectable once one is built. */
+    public enum ParkPosition { RIGHT, LEFT }
+    /**
+     * Park position (gamepad1 d-pad left/right during INIT, only if
+     * AUTO_PARK_POSITION_SELECT_ENABLED). Not used yet: every park goes RIGHT.
+     */
+    private ParkPosition parkPosition = ParkPosition.RIGHT;
+
+    /** Most shots per launch (a launch ends early if the robot runs out of balls). */
+    private static final int SHOTS = 4;
+    /** Longest time (s) for one launch, turret swing and aim included. */
+    private static final double SHOOT_TIMEOUT_SEC = 9.0;
+
+    private static final double FAR_FLYWHEEL_RPM = Constants.FLYWHEEL_DEFAULT_RPM;
+
+    private static final double WEDGE_MOVE_MS = 400;
+    private static final double INTAKE_DWELL_MS = 1_000;
+
+    private final RobotHardware robot = new RobotHardware();
+    private Follower follower;
+    private final PoseFactory poseFactory = PoseFactory.degrees();
+
+    private AutoLauncher launcher;
+    private ShootLog shootLog;
+    /** Loading only (intake + uptake stage a ball at the beam) between launches. */
+    private LaunchSequence loadSequence;
+    private final ElapsedTime autoTimer = new ElapsedTime();
+
+    private boolean flywheelOn = false;
+    private double flywheelSetpointRpm = Constants.FLYWHEEL_DEFAULT_RPM;
+    private boolean intakeOn = false;
+    /** Turret position held between launches (pre-turned before a REVERSE launch). */
+    private double turretHoldPosition = Constants.TURRET_HOLD_POSITION;
+    private int launchNumber = 0;
+    private String lastLaunchSummary = "-";
+    /**
+     * Possession guard: true while the robot is known to be empty (start of auto, before the
+     * preload launch, counts as clear) or the last launch confirmed it empty. False after a
+     * launch (and its retries) ended STUCK or TIMEOUT: collection steps are then skipped.
+     */
+    private boolean possessionClear = true;
+    private boolean routineAtPath7 = false;
+    private boolean failsafeTriggered = false;
+    /** Routine chosen at START from the alliance and start-position switches. */
+    private AutoMode autoMode = AutoMode.PRIMARY;
+    /**
+     * Limelight side pipelines (only the tags we aim at), fixed at START: the start side's
+     * pipeline for FORWARD launches, the same alliance's other side for REVERSE launches (e.g.
+     * Blue Scoring: 3 forward, 2 reversed).
+     */
+    private int startSidePipeline = -1;
+    private int oppositeSidePipeline = -1;
+
+    /** Pipeline for a launch with the turret starting in this direction. */
+    private int pipelineFor(TurretDirection direction) {
+        return direction == TurretDirection.REVERSE ? oppositeSidePipeline : startSidePipeline;
+    }
+    /** SECONDARY: waiting for the Limelight to see a target. */
+    private boolean waitingForTarget = false;
+    /** SECONDARY: the launch is done and the robot is driving to park. */
+    private boolean secondaryDriving = false;
+    private double targetWaitStartSec = 0;
+    /** START was pressed (only then is there anything to hand to TeleOp). */
+    private boolean started = false;
+    /**
+     * Last good heading (rad) relative to the start pose, handed to Main 2026 (AutoHandoff).
+     * Pedro keeps the Pinpoint in field coordinates, so the start heading is subtracted.
+     */
+    private double handoffHeadingRad = Double.NaN;
+    /**
+     * Heading with the Control Hub IMU as backup (same HeadingFusion as Main 2026), in Pedro's
+     * field frame: the Pinpoint (through Pedro) normally, the IMU if the Pinpoint isn't ready or
+     * its heading jumps (e.g. it reset). Used for the turret's heading assist and the TeleOp
+     * handoff; a jump is also written back into Pedro's pose. Pedro's X/Y still come from the
+     * Pinpoint only.
+     */
+    private final HeadingFusion headingFusion = new HeadingFusion();
+    private double fusedHeadingRad = Double.NaN;
+    /** Heading events to heading_log.csv (shared with Main 2026). */
+    private final HeadingMonitor headingMonitor = new HeadingMonitor("Full Auto");
+
+    /** The follower's start pose: primaryStart or secondaryStart, by mode. */
+    private Pose start;
+    private Pose primaryStart;
+    private Pose secondaryStart, secondaryStarttoPullForwardRotate;
+    private Pose secondaryFlower2StagingStart, secondaryFlower2Staging;
+    private Pose secondaryFlower2toParkRightStart, secondaryFlower2toParkRight;
+    private Pose primaryStarttoFlower1Staging;
+    private Pose primaryFlower1StagingtoFlower1IntakeStart, primaryFlower1StagingtoFlower1Intake;
+    private Pose primaryFlower1IntaketoFlower1StagingStart, primaryFlower1IntaketoFlower1Staging;
+    private Pose primaryFlower1StagingtoFlower2Start, primaryFlower1StagingtoFlower2,
+            primaryFlower1StagingtoFlower2Control1;
+    private Pose primaryFlower2toFlower2StagingStart, primaryFlower2toFlower2Staging;
+    private Pose primaryFlower2StagingtoFlower2IntakeStart, primaryFlower2StagingtoFlower2Intake;
+    private Pose primaryFlower2IntaketoParkRightStart, primaryFlower2IntaketoParkRight;
+
+    /**
+     * Which routine runs, from the alliance and start-position switches:
+     * <ul>
+     *   <li>PRIMARY (Blue Scoring, Red Audience: the hive is already tipped up): the full path
+     *       routine, {@link #autoRoutine()}.
+     *   <li>SECONDARY (Blue Audience, Red Scoring): wait until the Limelight sees a valid
+     *       alliance target, launch the preloaded balls, then drive to park
+     *       ({@link #secondaryRoutine()}).
+     * </ul>
+     */
+    public enum AutoMode { PRIMARY, SECONDARY }
+
+    /** Blue + Scoring or Red + Audience = PRIMARY; Blue + Audience or Red + Scoring = SECONDARY. */
+    public static AutoMode modeFor(boolean redAlliance, boolean audienceStart) {
+        return RobotHardware.isSecondaryStart(redAlliance, audienceStart)
+                ? AutoMode.SECONDARY : AutoMode.PRIMARY;
+    }
+
+    /**
+     * SECONDARY: flywheel off and turret held forward, wait until the Limelight sees a valid
+     * target on the alliance pipeline, then spin up and launch the preloaded balls (turret
+     * FORWARD), then drive: pull forward, flower 2 staging, park right (Secondary-Path.pp.json).
+     * Nothing moves before the target is seen; at the park timeout the robot stops waiting (or
+     * launching) and drives straight to the park pose (holding any balls not launched).
+     */
+    public Command secondaryRoutine() {
+        return sequential(
+                instant(() -> {
+                    waitingForTarget = true;
+                    targetWaitStartSec = autoTimer.seconds();
+                    shootLog.note(targetWaitStartSec, "SECONDARY_WAIT_TARGET",
+                            "pipeline=" + robot.getSelectedVisionPipeline(),
+                            flywheelSetpointRpm, robot.getFlywheelRpm());
+                }),
+                waitUntil(this::allianceTargetVisible),
+                instant(() -> {
+                    waitingForTarget = false;
+                    flywheelOn = true; // target seen: now spin up (the launch also does)
+                    double nowSec = autoTimer.seconds();
+                    shootLog.note(nowSec, "SECONDARY_TARGET_SEEN", String.format(Locale.US,
+                                    "waited_s=%.2f;tx=%.2f", nowSec - targetWaitStartSec,
+                                    robot.getLatestLimelightResult().getTx()),
+                            flywheelSetpointRpm, robot.getFlywheelRpm());
+                }),
+                launch(SHOTS, TurretDirection.FORWARD, true), // only launch: flywheel off after
+
+                // then drive: pull forward, flower 2 staging, park right
+                instant(() -> secondaryDriving = true),
+                follow(follower, secondaryStarttoPullForwardRotate()),
+                follow(follower, secondaryFlower2Staging()),
+                instant(() -> routineAtPath7 = true),
+                follow(follower, secondaryFlower2toParkRight()),
+                waitForArrival(secondaryFlower2toParkRight, 1.5, 2.0)
+        );
+    }
+
+    /**
+     * Park pose for the park-timeout failsafe: this mode's park-right end pose. ParkPosition.LEFT
+     * has no path yet, so it parks RIGHT too.
+     */
+    private Pose parkPose() {
+        return autoMode == AutoMode.SECONDARY
+                ? secondaryFlower2toParkRight : primaryFlower2IntaketoParkRight;
+    }
+
+    /** A fresh, valid Limelight result from the alliance pipeline (reads the Limelight). */
+    private boolean allianceTargetVisible() {
+        robot.selectLimelightPipeline(startSidePipeline);
+        robot.refreshLimelightResult();
+        LLResult result = robot.getLatestLimelightResult();
+        return result != null && result.isValid()
+                && result.getPipelineIndex() == robot.getSelectedVisionPipeline()
+                && result.getStaleness() <= Constants.TURRET_MAX_VISION_AGE_MS;
+    }
+
+    /** PRIMARY: the full path routine. */
+    public Command autoRoutine() {
+        return sequential(
+                // launch 1: the preloaded balls, turret forward, before moving
+                launch(SHOTS, TurretDirection.FORWARD),
+
+                // start -> flower 1 staging, then drop the wedge (only if launch 1 confirmed
+                // the robot empty)
+                follow(follower, primaryStarttoFlower1Staging()),
+                collectWedgeDown(),
+
+                // flower 1 staging -> intake with the intake running (only if confirmed empty)
+                collectIntake(),
+                followIntoFlower(primaryFlower1StagingtoFlower1Intake(), "flower 1"),
+
+                waitMs(1_500),
+
+                // back to flower 1 staging: wedge back up and intake off
+                follow(follower, primaryFlower1IntaketoFlower1Staging()),
+                wedge(true),
+                instant(() -> intakeOn = false),
+
+                // flower 1 staging -> flower 2: the robot ends up backwards, so turn the turret
+                // to REVERSE while driving, then launch 2 (turret reverse)
+                instant(() -> {
+                    flywheelSetpointRpm = FAR_FLYWHEEL_RPM;
+                    turretHoldPosition = TurretDirection.REVERSE.servoPosition();
+                }),
+                follow(follower, primaryFlower1StagingtoFlower2()),
+                waitForArrival(primaryFlower1StagingtoFlower2, 4.0, 3.0),
+                launch(SHOTS, TurretDirection.REVERSE),
+
+                // flower 2 -> flower 2 staging: wait until actually there before dropping the
+                // wedge / intaking (only if launch 2 confirmed the robot empty)
+                follow(follower, primaryFlower2toFlower2Staging()),
+                waitForArrival(primaryFlower2toFlower2Staging, 1.5, 2.0),
+                collectWedgeDown(),
+                //instant(() -> intakeOn = true),
+                followIntoFlower(primaryFlower2StagingtoFlower2Intake(), "flower 2"),
+                launch(SHOTS, TurretDirection.REVERSE, true), // last launch: flywheel off after
+
+                // park right
+                wedge(true),
+                instant(() -> intakeOn = false),
+                instant(() -> routineAtPath7 = true),
+                follow(follower, primaryFlower2IntaketoParkRight()),
+                instant(() -> turretHoldPosition = Constants.TURRET_HOLD_POSITION),
+                waitForArrival(primaryFlower2IntaketoParkRight, 1.5, 2.0)
+
+
+//                waitMs(INTAKE_DWELL_MS),
+//
+//                // stop the intake and launch again (the launcher runs the intake itself)
+//                instant(() -> intakeOn = false),
+//                launch(SHOTS, TurretDirection.REVERSE),
+//
+//                // back to path 5, wedge up, then park with path 7
+//                follow(follower, path5()),
+//                wedge(true),
+//                instant(() -> routineAtPath7 = true),
+//                follow(follower, path7())
+        );
+    }
+
+    /**
+     * Possession guard for collecting: intake on only if the last launch confirmed the robot
+     * empty (otherwise it stays off, so the robot can't end up holding more than 4).
+     */
+    private Command collectIntake() {
+        return instant(() -> {
+            if (possessionClear) {
+                intakeOn = true;
+            } else {
+                intakeOn = false;
+                shootLog.note(autoTimer.seconds(), "COLLECT_SKIPPED", "intake stays off",
+                        flywheelSetpointRpm, robot.getFlywheelRpm());
+            }
+        });
+    }
+
+    /** Possession guard for collecting from a flower: wedge down only if confirmed empty. */
+    private Command collectWedgeDown() {
+        return sequential(
+                instant(() -> {
+                    if (possessionClear) {
+                        robot.setFlowerWedgeUp(false);
+                    } else {
+                        shootLog.note(autoTimer.seconds(), "COLLECT_SKIPPED",
+                                "flower wedge stays up", flywheelSetpointRpm,
+                                robot.getFlywheelRpm());
+                    }
+                }),
+                waitMs(WEDGE_MOVE_MS)
+        );
+    }
+
+    private Command wedge(boolean up) {
+        return sequential(
+                instant(() -> robot.setFlowerWedgePosition(up ? Constants.FLOWER_WEDGE_UP : Constants.FLOWER_WEDGE_DOWN)),
+                waitMs(WEDGE_MOVE_MS)
+        );
+    }
+
+    /**
+     * Drive into a flower without pushing forever: the path's own overrides
+     * (flowerIntakeModifiers) let it complete against the flower; as a safety net the follow
+     * is cut off after FLOWER_INTAKE_FOLLOW_TIMEOUT_MS. Either way the robot then holds
+     * where it actually is, so it stops pushing toward an end pose it can't reach. Logged as
+     * FLOWER_INTAKE_END (timed_out, distance to the end pose, x/y).
+     */
+    private Command followIntoFlower(Path path, String name) {
+        final double[] startSec = new double[1];
+        return sequential(
+                instant(() -> startSec[0] = autoTimer.seconds()),
+                race(follow(follower, path), waitMs(Constants.FLOWER_INTAKE_FOLLOW_TIMEOUT_MS)),
+                instant(() -> {
+                    boolean timedOut = follower.following();
+                    Pose here = follower.pose();
+                    double nowSec = autoTimer.seconds();
+                    shootLog.note(nowSec, "FLOWER_INTAKE_END", String.format(Locale.US,
+                                    "%s;timed_out=%b;elapsed_s=%.2f;to_end_in=%.1f;x=%.1f;y=%.1f",
+                                    name, timedOut, nowSec - startSec[0],
+                                    follower.distanceToEndpoint(), here.x(), here.y()),
+                            flywheelSetpointRpm, robot.getFlywheelRpm());
+                    follower.hold(here);
+                })
+        );
+    }
+
+    private Command waitUntilOrTimeout(BooleanSupplier condition, double timeoutSec) {
+        final double[] startSec = new double[1];
+        return sequential(
+                instant(() -> startSec[0] = autoTimer.seconds()),
+                waitUntil(() -> condition.getAsBoolean() || autoTimer.seconds() - startSec[0] >= timeoutSec)
+        );
+    }
+
+    private Command waitForArrival(Pose target, double tolerance, double timeoutSeconds) {
+        return waitUntilOrTimeout(() -> {
+            Pose current = follower.pose();
+            return Math.hypot(current.x() - target.x(), current.y() - target.y()) < tolerance;
+        }, timeoutSeconds);
+    }
+
+    /**
+     * One AutoLauncher launch: swing the turret to the direction, aim, launch up to count balls.
+     * Finishes when the launcher does (all shots, out of balls, stuck or SHOOT_TIMEOUT_SEC); the
+     * flywheel keeps spinning and the turret holds the launch direction afterwards.
+     */
+    private Command launch(int count, TurretDirection direction) {
+        return launch(count, direction, false);
+    }
+
+    /**
+     * @param lastLaunch true for the routine's final launch: afterwards the flywheel turns off
+     *                   and the turret returns to TURRET_HOLD_POSITION (nothing left to launch)
+     */
+    private Command launch(int count, TurretDirection direction, boolean lastLaunch) {
+        final int[] retriesLeft = new int[1];
+        return sequential(
+                instant(() -> {
+                    intakeOn = false; // the launcher runs the intake itself
+                    launchNumber++;
+                    Pose here = follower.pose();
+                    headingMonitor.log(autoTimer.seconds(), "LAUNCH_HEADING",
+                            String.format(Locale.US, "launch=%d;direction=%s;x=%.1f;y=%.1f",
+                                    launchNumber, direction, here.x(), here.y()));
+                    retriesLeft[0] = Constants.AUTO_LAUNCH_EMPTY_RETRIES;
+                    launcher.start(count, flywheelSetpointRpm, SHOOT_TIMEOUT_SEC, direction,
+                            pipelineFor(direction));
+                }),
+                // Possession safety: if the launch ended without confirming the robot empty
+                // (STUCK or TIMEOUT), launch again (AUTO_LAUNCH_EMPTY_RETRIES times, time
+                // allowing) to clear any ball still inside.
+                waitUntil(() -> {
+                    if (!launcher.isFinished()) return false;
+                    double nowSec = autoTimer.seconds();
+                    if (launcher.isConfirmedEmpty() || retriesLeft[0] <= 0
+                            || nowSec + Constants.AUTO_LAUNCH_RETRY_TIMEOUT_SEC > parkTimeoutSec) {
+                        return true;
+                    }
+                    retriesLeft[0]--;
+                    shootLog.note(nowSec, "LAUNCH_RETRY", String.format(Locale.US,
+                                    "launch=%d;previous=%s;reason=not confirmed empty",
+                                    launchNumber, launcher.getSummary()),
+                            flywheelSetpointRpm, robot.getFlywheelRpm());
+                    launcher.start(count, flywheelSetpointRpm,
+                            Constants.AUTO_LAUNCH_RETRY_TIMEOUT_SEC, direction,
+                            pipelineFor(direction));
+                    return false;
+                }),
+                instant(() -> {
+                    possessionClear = launcher.isConfirmedEmpty();
+                    if (!possessionClear) {
+                        shootLog.note(autoTimer.seconds(), "POSSESSION_GUARD", String.format(
+                                        Locale.US, "launch=%d;%s;collection blocked until a "
+                                                + "launch confirms the robot empty",
+                                        launchNumber, launcher.getSummary()),
+                                flywheelSetpointRpm, robot.getFlywheelRpm());
+                    }
+                    lastLaunchSummary = launchNumber + ": " + launcher.getSummary();
+                    if (lastLaunch) {
+                        // Nothing left to launch: flywheel off, turret back to forward.
+                        flywheelOn = false;
+                        launcher.stop(false);
+                        turretHoldPosition = Constants.TURRET_HOLD_POSITION;
+                    } else {
+                        launcher.stop(true); // keep the flywheel spinning for the next launch
+                        turretHoldPosition = direction.servoPosition();
+                    }
+                    // Start loading fresh: the launcher fired the balls this one knew about.
+                    loadSequence = new LaunchSequence(robot.isBallAtUptake());
+                })
+        );
+    }
+
+    @Override
+    public void runOpMode() {
+        Scheduler.reset();
+        try {
+            robot.init(hardwareMap);
+            for (LynxModule hub : hardwareMap.getAll(LynxModule.class)) {
+                hub.setBulkCachingMode(LynxModule.BulkCachingMode.AUTO);
+            }
+            telemetry.setMsTransmissionInterval(100);
+            follower = org.firstinspires.ftc.teamcode.pedro.Constants.create(hardwareMap);
+
+            for (String name : new String[]{"leftFront", "rightFront", "leftBack", "rightBack"}) {
+                hardwareMap.get(DcMotorEx.class, name)
+                        .setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+            }
+
+            robot.setFlowerWedgePosition(Constants.FLOWER_WEDGE_UP);
+            robot.setTurretPosition(Constants.TURRET_HOLD_POSITION);
+            loadSequence = new LaunchSequence(robot.isBallAtUptake());
+
+            // INIT: alliance, start side and the routine they select follow the switches live.
+            // gamepad1 d-pad up/down: park timeout; left/right: park position (if enabled).
+            boolean dpadUpWas = false, dpadDownWas = false;
+            boolean dpadLeftWas = false, dpadRightWas = false;
+            while (opModeInInit()) {
+                if (gamepad1.dpad_up && !dpadUpWas) {
+                    parkTimeoutSec += Constants.AUTO_PARK_TIMEOUT_STEP_SEC;
+                }
+                if (gamepad1.dpad_down && !dpadDownWas) {
+                    parkTimeoutSec -= Constants.AUTO_PARK_TIMEOUT_STEP_SEC;
+                }
+                parkTimeoutSec = Math.max(Constants.AUTO_PARK_TIMEOUT_MIN_SEC,
+                        Math.min(Constants.AUTO_PARK_TIMEOUT_MAX_SEC, parkTimeoutSec));
+                if (Constants.AUTO_PARK_POSITION_SELECT_ENABLED) {
+                    if (gamepad1.dpad_left && !dpadLeftWas) parkPosition = ParkPosition.LEFT;
+                    if (gamepad1.dpad_right && !dpadRightWas) parkPosition = ParkPosition.RIGHT;
+                }
+                dpadUpWas = gamepad1.dpad_up;
+                dpadDownWas = gamepad1.dpad_down;
+                dpadLeftWas = gamepad1.dpad_left;
+                dpadRightWas = gamepad1.dpad_right;
+                // Auto uses the side pipelines (only the tags we aim at); TeleOp keeps 8 / 9.
+                robot.selectLimelightPipeline(robot.getStartSidePipeline());
+                robot.lights.showAlliance(robot.isRedAlliance());
+                AutoMode mode = modeFor(robot.isRedAlliance(), robot.isAudienceStart());
+                telemetry.addData("Limelight pipelines", "forward %d, reversed %d",
+                        robot.getStartSidePipeline(), robot.getOppositeSidePipeline());
+                telemetry.addData("Alliance", robot.isRedAlliance() ? "RED" : "BLUE");
+                telemetry.addData("Starting side", robot.getStartPositionName());
+                telemetry.addData("Auto mode", mode);
+                telemetry.addLine(mode == AutoMode.PRIMARY
+                        ? "PRIMARY: full path routine (hive already tipped up)"
+                        : "SECONDARY: wait for Limelight target, launch 4, then park.");
+                telemetry.addData("Park timeout", "%.0f s (gp1 d-pad up/down)", parkTimeoutSec);
+                if (Constants.AUTO_PARK_POSITION_SELECT_ENABLED) {
+                    telemetry.addData("Park position", "%s (gp1 d-pad left/right)%s",
+                            parkPosition, parkPosition == ParkPosition.LEFT
+                                    ? " - NO LEFT PATH YET, will park RIGHT" : "");
+                }
+                telemetry.update();
+                idle();
+            }
+            if (isStopRequested()) return;
+            started = true;
+            autoMode = modeFor(robot.isRedAlliance(), robot.isAudienceStart());
+            startSidePipeline = robot.getStartSidePipeline();
+            oppositeSidePipeline = robot.getOppositeSidePipeline();
+            robot.selectLimelightPipeline(startSidePipeline);
+
+            String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+            shootLog = new ShootLog(AppUtil.ROBOT_DATA_DIR, "fullauto_" + stamp);
+            launcher = new AutoLauncher(robot, shootLog);
+
+            buildPoses(robot.isRedAlliance(), autoMode);
+            follower.setPose(start);
+            follower.update();
+            // IMU backup: the IMU (zeroed at INIT) is lined up to the start heading.
+            double startImu = robot.readImuYawRadians();
+            headingFusion.reset(start.heading(), Double.isFinite(startImu) ? startImu : 0);
+            headingMonitor.log(0, "AUTO_START", follower.pose().heading(), startImu,
+                    start.heading(), String.format(Locale.US,
+                            "alliance=%s;start_side=%s;mode=%s;start_heading_deg=%.1f"
+                                    + " (field frame)",
+                            robot.isRedAlliance() ? "RED" : "BLUE",
+                            robot.getStartPositionName(), autoMode,
+                            Math.toDegrees(start.heading())));
+            shootLog.note(0, "AUTO_MODE", String.format(Locale.US, "mode=%s;alliance=%s;"
+                            + "start_side=%s;park_timeout_s=%.0f;park=%s", autoMode,
+                    robot.isRedAlliance() ? "RED" : "BLUE", robot.getStartPositionName(),
+                    parkTimeoutSec, parkPosition),
+                    flywheelSetpointRpm, robot.getFlywheelRpm());
+
+            autoTimer.reset();
+            double lastLoopSec = autoTimer.seconds();
+            // PRIMARY: spin up while the turret locks on. SECONDARY: flywheel stays off until the
+            // Limelight sees a target.
+            flywheelOn = autoMode == AutoMode.PRIMARY;
+            schedule(autoMode == AutoMode.PRIMARY ? autoRoutine() : secondaryRoutine());
+
+            while (opModeIsActive()) {
+                double nowSec = autoTimer.seconds();
+                double dtSec = nowSec - lastLoopSec;
+                lastLoopSec = nowSec;
+
+                // Park timeout failsafe (both modes), unless the park path already started.
+                if (!failsafeTriggered && !routineAtPath7 && nowSec >= parkTimeoutSec) {
+                    failsafeTriggered = true;
+                    shootLog.note(nowSec, "FAILSAFE", String.format(Locale.US,
+                                    "park_timeout_s=%.0f;launch_running=%b;"
+                                            + "waiting_for_target=%b;x=%.1f;y=%.1f",
+                                    parkTimeoutSec, !launcher.isFinished(), waitingForTarget,
+                                    follower.pose().x(), follower.pose().y()),
+                            flywheelSetpointRpm, robot.getFlywheelRpm());
+                    Scheduler.reset();
+                    if (!launcher.isFinished()) launcher.stop(true);
+                    waitingForTarget = false;
+                    intakeOn = false;
+                    robot.setFlowerWedgePosition(Constants.FLOWER_WEDGE_UP);
+                    Pose park = parkPose();
+                    Pose here = follower.pose();
+                    schedule(follow(follower, Paths.line(here, park).linear(here, park)));
+                }
+
+                follower.update();
+                updateHeading(nowSec);
+                Scheduler.execute();
+                updateMechanisms(nowSec, dtSec);
+
+                // Heading for the TeleOp handoff, relative to the start pose (IMU-backed).
+                if (Double.isFinite(fusedHeadingRad)) {
+                    handoffHeadingRad = AngleUnit.normalizeRadians(
+                            fusedHeadingRad - start.heading());
+                }
+
+                telemetry.addData("Time(s)", String.format(Locale.US, "%.1f", nowSec));
+                telemetry.addData("Auto mode", "%s (%s %s)", autoMode,
+                        robot.isRedAlliance() ? "RED" : "BLUE", robot.getStartPositionName());
+                if (waitingForTarget) {
+                    telemetry.addData("Waiting for Limelight target", "%.1f s",
+                            nowSec - targetWaitStartSec);
+                }
+                if (failsafeTriggered) telemetry.addLine("!! FAILSAFE ACTIVATED !!");
+                if (!launcher.isFinished()) {
+                    telemetry.addData("Launch " + launchNumber, "%s (%s)",
+                            launcher.getSummary(), launcher.getDirection());
+                    telemetry.addData("Launch state", launcher.getState());
+                    telemetry.addData("Turret", launcher.getTurretStatus());
+                } else {
+                    telemetry.addData("Last launch", lastLaunchSummary);
+                    telemetry.addData("Intake on / ball at uptake", "%b / %b",
+                            intakeOn, robot.isBallAtUptake());
+                }
+                telemetry.addData("Flywheel (RPM)", "%.0f / %.0f", robot.getFlywheelRpm(),
+                        flywheelOn ? flywheelSetpointRpm : 0);
+                if (shootLog.getError() != null) {
+                    telemetry.addData("!! Log error", shootLog.getError());
+                }
+                telemetry.addData("x", follower.pose().x());
+                telemetry.addData("y", follower.pose().y());
+                telemetry.addData("heading", follower.pose().heading());
+                if (follower.currentPath() != null) {
+                    telemetry.addData("Distance remaining", follower.distanceToEndpoint());
+                    telemetry.addData("Path number", follower.pathIndex());
+                }
+                telemetry.update();
+            }
+        } finally {
+            // Hand the heading and servo positions to TeleOp (Main 2026 INIT), before
+            // stopMechanisms() relaxes the servos.
+            if (started) {
+                AutoHandoff.save(handoffHeadingRad, robot.getTurretPosition(),
+                        robot.isFlowerWedgeUp());
+                // heading_log.csv: how auto ended and exactly what was handed to TeleOp.
+                String reason = failsafeTriggered
+                        ? String.format(Locale.US, "park timeout at %.0f s (drove to park %s)",
+                        parkTimeoutSec, ParkPosition.RIGHT)
+                        : autoMode == AutoMode.SECONDARY
+                        ? (waitingForTarget ? "secondary: never saw a target (no launch, no park)"
+                        : routineAtPath7 ? "secondary: launched, park path started"
+                        : secondaryDriving ? "secondary: launched, stopped while driving"
+                        : "secondary: stopped during the launch")
+                        : routineAtPath7 ? "park path (routine reached primaryFlower2IntaketoParkRight)"
+                        : "stopped mid-routine (driver stop or 30 s timer)";
+                double pedroHeading = Double.NaN;
+                String where = "";
+                if (follower != null) {
+                    Pose here = follower.pose();
+                    pedroHeading = here.heading();
+                    where = String.format(Locale.US, ";x=%.1f;y=%.1f", here.x(), here.y());
+                }
+                headingMonitor.log(autoTimer.seconds(), "AUTO_END", pedroHeading,
+                        robot.readImuYawRadians(), fusedHeadingRad, String.format(Locale.US,
+                                "reason=%s;handoff_deg=%.1f (start-relative);"
+                                        + "start_deg=%.1f;pinpoint=[%s];turret=%.3f;"
+                                        + "wedge=%s%s",
+                                reason, Math.toDegrees(handoffHeadingRad),
+                                start == null ? Double.NaN : Math.toDegrees(start.heading()),
+                                headingMonitor.getLossSummary(), robot.getTurretPosition(),
+                                robot.isFlowerWedgeUp() ? "UP" : "DOWN", where));
+            }
+            HeadingLog.close();
+            try {
+                robot.stopMechanisms();
+                robot.stopVision();
+            } finally {
+                if (shootLog != null) shootLog.close();
+            }
+        }
+    }
+
+    /**
+     * IMU-backed heading (field frame): Pedro's (Pinpoint) heading, or the IMU if the Pinpoint
+     * isn't ready or its heading jumps. On a jump HeadingFusion asks for the correct heading to
+     * be written back; it goes into Pedro's pose (X/Y kept as Pedro has them).
+     */
+    private void updateHeading(double nowSec) {
+        double imuYaw = robot.readImuYawRadians();
+        double pedroHeading = follower.pose().heading();
+        boolean pinpointOk = robot.isPinpointReady() && Double.isFinite(pedroHeading);
+        fusedHeadingRad = headingFusion.update(pinpointOk, pedroHeading, imuYaw);
+        // Not once stop is requested: a Pinpoint shutting down is not a real dropout.
+        if (!isStopRequested()) {
+            headingMonitor.update(nowSec, pinpointOk, pedroHeading, imuYaw, fusedHeadingRad,
+                    headingFusion.getSource(), robot::getPinpointStatusName,
+                    robot::getPinpointDiagnostics);
+        }
+        double realign = headingFusion.takeRealignRequest();
+        if (Double.isFinite(realign)) {
+            Pose here = follower.pose();
+            double errorDeg = Math.abs(Math.toDegrees(
+                    AngleUnit.normalizeRadians(pedroHeading - realign)));
+            // Only a big jump (e.g. a Pinpoint reset) is written into Pedro's pose, so IMU lag
+            // during a fast turn can't disturb path following.
+            boolean write = errorDeg >= Constants.AUTO_HEADING_REALIGN_MIN_DEG;
+            headingMonitor.log(nowSec, write ? "PINPOINT_REALIGN" : "PINPOINT_DISAGREE",
+                    String.format(Locale.US, "pedro_heading_deg=%.1f;imu_based_deg=%.1f;"
+                                    + "error_deg=%.1f;written=%b;x=%.1f;y=%.1f",
+                            Math.toDegrees(pedroHeading), Math.toDegrees(realign), errorDeg,
+                            write, here.x(), here.y()));
+            if (write) {
+                follower.setPose(poseFactory.of(here.x(), here.y(), Math.toDegrees(realign)));
+            }
+        }
+    }
+
+    private void updateMechanisms(double nowSec, double dtSec) {
+        // During a launch, AutoLauncher drives the turret, flywheel, uptake and intake.
+        if (!launcher.isFinished()) {
+            launcher.update(nowSec, dtSec, fusedHeadingRad);
+            return;
+        }
+
+        // Between launches: flywheel at its setpoint, turret held, intake loads to the beam.
+        robot.setFlywheelRpm(flywheelOn ? flywheelSetpointRpm : 0);
+        double flywheelRpm = robot.getFlywheelRpm();
+        robot.setTurretPosition(turretHoldPosition);
+
+        boolean ballPresent = robot.isBallAtUptake();
+        double driverIntakePower = intakeOn ? 1.0 : 0.0;
+        double indexerLoadRpm = Constants.UPTAKE_MAX_RPM * Constants.UPTAKE_LOAD_SPEED_PERCENT / 100.0;
+        LaunchSequence.State loadState = loadSequence.update(ballPresent, false,
+                driverIntakePower > 0, flywheelOn ? flywheelSetpointRpm : 0, flywheelRpm, dtSec);
+        if (loadState == LaunchSequence.State.LOADING) {
+            robot.setUptakeLoadRpm(indexerLoadRpm);
+        } else {
+            robot.setUptakePower(0);
+        }
+        robot.setIntakePower(driverIntakePower);
+    }
+
+    private Pose pose(double x, double y, double headingDegrees, boolean red) {
+        return red
+                ? poseFactory.of(144 - x, 144 - y, AngleUnit.normalizeDegrees(headingDegrees + 180))
+                : poseFactory.of(x, y, headingDegrees);
+    }
+
+    /**
+     * Poses from auto-paths/Primary-Auto-Path.pp.json, written in blue coordinates; for red they
+     * are mirrored (pose()).
+     */
+    private void buildPoses(boolean red, AutoMode mode) {
+        // SECONDARY poses: auto-paths/Secondary-Path.pp.json (blue coordinates, mirrored for red).
+        secondaryStart = pose(81.164, 9.1381, 90, red);
+        secondaryStarttoPullForwardRotate = pose(81.5433, 22.849, 90, red);
+        secondaryFlower2StagingStart = pose(81.5433, 22.849, 270, red);
+        secondaryFlower2Staging = pose(94.5241, 22.7591, 270, red);
+        secondaryFlower2toParkRightStart = pose(94.5241, 22.7591, 270, red);
+        secondaryFlower2toParkRight = pose(132.0602, 22.6932, 90, red);
+
+        primaryStart = pose(83.2372, 132.6357, -90, red);
+        // The follower starts here; the TeleOp handoff heading is relative to it.
+        start = mode == AutoMode.SECONDARY ? secondaryStart : primaryStart;
+        primaryStarttoFlower1Staging = pose(117.8534, 94.2833, 0, red);
+        primaryFlower1StagingtoFlower1IntakeStart = pose(117.8534, 94.2833, 0, red);
+        primaryFlower1StagingtoFlower1Intake = pose(127.67, 94.3124, 0, red);
+        primaryFlower1IntaketoFlower1StagingStart = pose(127.67, 94.3124, 0, red);
+        primaryFlower1IntaketoFlower1Staging = pose(118.1094, 94.3457, 0, red);
+        primaryFlower1StagingtoFlower2Start = pose(118.1094, 94.3457, 0, red);
+        primaryFlower1StagingtoFlower2 = pose(94.4, 13.68, -90, red);
+        primaryFlower1StagingtoFlower2Control1 = pose(124.352, 72.3508, 0, red);
+        primaryFlower2toFlower2StagingStart = pose(94.4, 13.68, -90, red);
+        primaryFlower2toFlower2Staging = pose(94.4163, 24.375, -90, red);
+        primaryFlower2StagingtoFlower2IntakeStart = pose(94.4163, 24.375, -90, red);
+        primaryFlower2StagingtoFlower2Intake = pose(94.4523, 12.9919, -90, red);
+        primaryFlower2IntaketoParkRightStart = pose(94.4523, 12.9919, -90, red);
+        primaryFlower2IntaketoParkRight = pose(132.924, 21.2809, 180, red);
+    }
+
+    public Path primaryStarttoFlower1Staging() {
+        return Paths.line(primaryStart, primaryStarttoFlower1Staging)
+                .linear(primaryStart, primaryStarttoFlower1Staging);
+    }
+
+    public Path secondaryStarttoPullForwardRotate() {
+        return Paths.line(secondaryStart, secondaryStarttoPullForwardRotate)
+                .linear(secondaryStart, secondaryStarttoPullForwardRotate);
+    }
+
+    public Path secondaryFlower2Staging() {
+        return Paths.line(secondaryFlower2StagingStart, secondaryFlower2Staging)
+                .linear(secondaryFlower2StagingStart, secondaryFlower2Staging);
+    }
+
+    public Path secondaryFlower2toParkRight() {
+        return Paths.line(secondaryFlower2toParkRightStart, secondaryFlower2toParkRight)
+                .linear(secondaryFlower2toParkRightStart, secondaryFlower2toParkRight);
+    }
+
+    public Path primaryFlower1StagingtoFlower1Intake() {
+        return Paths.line(primaryFlower1StagingtoFlower1IntakeStart, primaryFlower1StagingtoFlower1Intake)
+                .linear(primaryFlower1StagingtoFlower1IntakeStart, primaryFlower1StagingtoFlower1Intake)
+                .with(flowerIntakeModifiers());
+    }
+
+    /**
+     * Per-path Foresight overrides for driving into a flower (applied while the path runs,
+     * reverted after). The flower / wall can stop the robot short of the end pose; with the
+     * defaults (parametric T 0.025) the path then never reaches its parametric end, so its
+     * timeout never starts and it never completes. Here "at the end" starts earlier, then
+     * the path finishes after a short timeout or within a looser distance, approaching slower
+     * and braking gentler.
+     */
+    private Modifier[] flowerIntakeModifiers() {
+        ForesightConfig fc = org.firstinspires.ftc.teamcode.pedro.Constants.foresightConfig;
+        return new Modifier[]{
+                fc.parametricTConstraint.at(Constants.FLOWER_INTAKE_PARAMETRIC_T),
+                fc.timeoutConstraint.at(Constants.FLOWER_INTAKE_END_TIMEOUT_MS),
+                fc.translationalConstraint.at(Constants.FLOWER_INTAKE_TRANSLATIONAL_IN),
+                fc.maxPathSpeed.at(Constants.FLOWER_INTAKE_MAX_PATH_SPEED),
+                fc.brakeAggression.at(Constants.FLOWER_INTAKE_BRAKE_AGGRESSION)
+        };
+    }
+
+    public Path primaryFlower1IntaketoFlower1Staging() {
+        return Paths.line(primaryFlower1IntaketoFlower1StagingStart, primaryFlower1IntaketoFlower1Staging)
+                .linear(primaryFlower1IntaketoFlower1StagingStart, primaryFlower1IntaketoFlower1Staging);
+    }
+
+    public Path primaryFlower1StagingtoFlower2() {
+        return Paths.curve(primaryFlower1StagingtoFlower2Start, primaryFlower1StagingtoFlower2Control1,
+                        primaryFlower1StagingtoFlower2)
+                .linear(primaryFlower1StagingtoFlower2Start, primaryFlower1StagingtoFlower2);
+    }
+
+    public Path primaryFlower2toFlower2Staging() {
+        return Paths.line(primaryFlower2toFlower2StagingStart, primaryFlower2toFlower2Staging)
+                .linear(primaryFlower2toFlower2StagingStart, primaryFlower2toFlower2Staging);
+    }
+
+    public Path primaryFlower2StagingtoFlower2Intake() {
+        return Paths.line(primaryFlower2StagingtoFlower2IntakeStart, primaryFlower2StagingtoFlower2Intake)
+                .linear(primaryFlower2StagingtoFlower2IntakeStart, primaryFlower2StagingtoFlower2Intake)
+                .with(flowerIntakeModifiers());
+    }
+
+    public Path primaryFlower2IntaketoParkRight() {
+        return Paths.line(primaryFlower2IntaketoParkRightStart, primaryFlower2IntaketoParkRight)
+                .linear(primaryFlower2IntaketoParkRightStart, primaryFlower2IntaketoParkRight);
+    }
+}

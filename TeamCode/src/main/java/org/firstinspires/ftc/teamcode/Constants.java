@@ -66,6 +66,29 @@ public final class Constants {
     public static final double FLYWHEEL_PIDF_D = 0.0;
     public static final double FLYWHEEL_PIDF_F = 22.5;
 
+    // ---- Flywheel battery-voltage compensation (FlywheelVoltageComp, RobotHardware) ----
+    /**
+     * true = the flywheel PIDF gains are multiplied by FLYWHEEL_NOMINAL_VOLTS / battery volts,
+     * so the flywheel holds the same speed on fresh and used batteries (editable in Panels).
+     */
+    public static final boolean FLYWHEEL_VOLTAGE_COMP_ENABLED = true;
+    /**
+     * Battery voltage the PIDF gains above are correct for. 11.7 V: in the 2026-11-28 logs the
+     * steady-state error with F 22.5 crossed zero between 11.5 and 12.0 V.
+     */
+    public static final double FLYWHEEL_NOMINAL_VOLTS = 11.7;
+    /** Low-pass time constant (s) for the battery reading used for compensation. */
+    public static final double FLYWHEEL_VOLTAGE_FILTER_SEC = 0.75;
+    /** Battery is read at most this often (s); each read is a separate hub command. */
+    public static final double FLYWHEEL_VOLTAGE_SAMPLE_SEC = 0.1;
+    /** New compensated gains are sent to the hub at most this often (s)... */
+    public static final double FLYWHEEL_PIDF_UPDATE_MIN_SEC = 0.25;
+    /** ...and only when the gain multiplier changed by more than this (fraction). */
+    public static final double FLYWHEEL_PIDF_MIN_SCALE_CHANGE = 0.01;
+    /** Limits on the gain multiplier (0.85 = 13.8 V, 1.35 = 8.7 V at 11.7 V nominal). */
+    public static final double FLYWHEEL_PIDF_SCALE_MIN = 0.85;
+    public static final double FLYWHEEL_PIDF_SCALE_MAX = 1.35;
+
     // ---- Uptake (values from the original TestMode) ----
     public static final double UPTAKE_TICKS_PER_REV = 103.6;
     public static final double UPTAKE_MAX_RPM = 1620.0;
@@ -109,6 +132,13 @@ public final class Constants {
      * -57/+71 of setpoint. Check contact_underspeed_rpm in shots_*.csv.
      */
     public static final double SHOOT_READY_TOLERANCE_RPM = 150.0;
+    /**
+     * The first ball after the flywheel starts (no shot yet, e.g. a spin-up from rest) is fed
+     * only once the flywheel is within this far below its setpoint (RPM). Feeding at
+     * SHOOT_READY_TOLERANCE_RPM during a spin-up hit at 2443 RPM (57 under) on 2026-11-28: the
+     * flywheel was still accelerating, not recovering.
+     */
+    public static final double SHOOT_FIRST_READY_TOLERANCE_RPM = 50.0;
     /** Intake power while the shoot sequence loads the next ball. */
     public static final double SHOOT_INTAKE_POWER = 1.0;
     /**
@@ -148,6 +178,52 @@ public final class Constants {
      * "STUCK" (instead of looping). Cleared by a shot or releasing shoot (gamepad2 A).
      */
     public static final int UPTAKE_MAX_UNJAMS_PER_BALL = 3;
+
+    // ---- Autonomous launch (AutoLauncher) ----
+    /**
+     * Out of balls: if the launch sequence has been loading (intake + uptake running) this long
+     * (s) without indexBeam1 seeing the next ball, the robot is treated as empty and the launch
+     * ends early. Must cover the slowest intake-to-beam trip. Starting value; tune.
+     */
+    public static final double AUTO_NO_BALL_TIMEOUT_SEC = 2.5;
+    /**
+     * Longest wait (s) for the turret to lock on the target (after swinging to the launch's start
+     * direction) before launching anyway from where it points.
+     */
+    public static final double AUTO_AIM_TIMEOUT_SEC = 1.5;
+    /**
+     * Possession safety: after the requested number of shots is detected, the launch keeps
+     * loading (intake + uptake) and only finishes once the beam has seen no further ball for this
+     * long (s); any ball that does turn up is launched too. Guards against a miscounted shot
+     * (a false flywheel dip) leaving a ball in the robot before the next collection. Normal
+     * intake-to-beam loads take 0.15-0.5 s.
+     */
+    public static final double AUTO_EMPTY_CONFIRM_SEC = 1.0;
+    /**
+     * FullAuto IMU backup: the IMU-based heading is written back into Pedro's pose only when it
+     * differs from Pedro's (Pinpoint) heading by at least this much (deg), i.e. a Pinpoint reset,
+     * not IMU lag during a fast turn. Smaller disagreements still switch the turret assist and
+     * the TeleOp handoff to the IMU-based heading.
+     */
+    public static final double AUTO_HEADING_REALIGN_MIN_DEG = 45.0;
+    /** Extra launch attempts (FullAuto) when a launch ends without confirming the robot empty. */
+    public static final int AUTO_LAUNCH_EMPTY_RETRIES = 1;
+    /** Time limit (s) for each extra launch attempt. */
+    public static final double AUTO_LAUNCH_RETRY_TIMEOUT_SEC = 4.0;
+    /**
+     * Park timeout (s into auto, FullAuto): at this time the routine is abandoned (any launch
+     * stopped) and the robot drives to the park pose. Default; adjustable during INIT with
+     * gamepad1 d-pad up/down in AUTO_PARK_TIMEOUT_STEP_SEC steps, within MIN..MAX.
+     */
+    public static final double AUTO_PARK_TIMEOUT_DEFAULT_SEC = 26.0;
+    public static final double AUTO_PARK_TIMEOUT_STEP_SEC = 1.0;
+    public static final double AUTO_PARK_TIMEOUT_MIN_SEC = 5.0;
+    public static final double AUTO_PARK_TIMEOUT_MAX_SEC = 29.0;
+    /**
+     * Park position choice during INIT (gamepad1 d-pad left/right). Disabled until a park-left
+     * path exists: while false, the robot always parks RIGHT.
+     */
+    public static final boolean AUTO_PARK_POSITION_SELECT_ENABLED = false;
 
     // ---- Uptake beam sensor (indexBeam1) ----
     /**
@@ -200,6 +276,35 @@ public final class Constants {
     /** ...for this many loops in a row before it is used again. */
     public static final int PINPOINT_RETRUST_LOOPS = 25;
 
+    // ---- Full Auto: driving into a flower (FullAuto.followIntoFlower / flowerIntakeModifiers) ----
+    /**
+     * Pedro path overrides for the two flower intake paths, so the robot doesn't push forever
+     * when the flower / wall stops it short of the end pose (defaults in brackets):
+     * parametric T: the path counts as at its end from 1 - this along it [0.025 = 97.5%].
+     */
+    public static final double FLOWER_INTAKE_PARAMETRIC_T = 0.15;
+    /** Then completes after this long correcting at the end (ms) [100]... */
+    public static final double FLOWER_INTAKE_END_TIMEOUT_MS = 250.0;
+    /** ...or once within this distance of the end pose (in) [0.1]. */
+    public static final double FLOWER_INTAKE_TRANSLATIONAL_IN = 1.5;
+    /** Approach speed, fraction of the max achievable speed (slower into the flower). */
+    public static final double FLOWER_INTAKE_MAX_PATH_SPEED = 0.5;
+    /** Braking aggression at the end [1.0]; lower = gentler stop. */
+    public static final double FLOWER_INTAKE_BRAKE_AGGRESSION = 0.8;
+    /**
+     * Safety net: the flower intake follow is ended after this long (ms) even if Pedro never
+     * declares the path complete; the robot then holds where it is.
+     */
+    public static final double FLOWER_INTAKE_FOLLOW_TIMEOUT_MS = 2000.0;
+
+    // ---- Pinpoint I2C ----
+    /**
+     * true = run the Pinpoint's I2C bus at STANDARD_100K instead of the driver's FAST_400K. At
+     * 400 kHz the Pinpoint returned corrupted data (FAULT_BAD_READ) about every 1-4 s on two
+     * different ports (2026-11-28). Set false to go back to 400 kHz.
+     */
+    public static final boolean PINPOINT_I2C_STANDARD_SPEED = true;
+
     // ---- Autonomous -> TeleOp handoff (AutoHandoff) ----
     /**
      * Main 2026 uses the Pinpoint heading, turret and flower wedge positions left by autonomous
@@ -209,8 +314,11 @@ public final class Constants {
     public static final double AUTO_HANDOFF_MAX_AGE_SEC = 120.0;
 
     // ---- Start position toggle (startPositionToggle digital input) ----
-    /** startPositionToggle reading (getState()) that means the Audience start: true (HIGH). */
-    public static final boolean START_POSITION_AUDIENCE_STATE = true;
+    /**
+     * startPositionToggle reading (getState()) that means the Audience start: false (LOW);
+     * HIGH = Scoring. (Reversed 2026-11-28; was HIGH = Audience.)
+     */
+    public static final boolean START_POSITION_AUDIENCE_STATE = false;
 
     // ---- Driver controls ----
     public static final double TRIGGER_DEADBAND = 0.05;
@@ -219,6 +327,13 @@ public final class Constants {
     public static final double TURRET_SERVO_RANGE_DEG = 355.0;
     public static final double TURRET_OVERDRIVE_RATIO = 3.2;
     public static final double TURRET_REDUCTION_RATIO = 2.75;
+
+    /** How long in seconds it takes for the turret to forget where the last april tag was. */
+    public static final double TURRET_TARGET_LOST_TIMEOUT_SEC = 1.0;
+
+    /** How long in seconds it takes for the manual turret to forget where the last april tag was */
+    public static final double TURRET_MANUAL_LOST_TIMEOUT_SEC = 3.0;
+
     /** Turret degrees per 1.0 of servo position from the specs above (~413); reference only. */
     public static final double TURRET_SPEC_DEG_PER_SERVO_UNIT =
             TURRET_SERVO_RANGE_DEG * TURRET_OVERDRIVE_RATIO / TURRET_REDUCTION_RATIO;

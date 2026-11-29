@@ -30,6 +30,10 @@ public final class ShootTuning {
     public static double FLYWHEEL_I = Constants.FLYWHEEL_PIDF_I;
     public static double FLYWHEEL_D = Constants.FLYWHEEL_PIDF_D;
     public static double FLYWHEEL_F = Constants.FLYWHEEL_PIDF_F;
+    /** Battery-voltage compensation of the gains above (FlywheelVoltageComp). */
+    public static boolean VOLTAGE_COMP_ENABLED = Constants.FLYWHEEL_VOLTAGE_COMP_ENABLED;
+    /** Battery voltage the gains above are correct for. */
+    public static double NOMINAL_VOLTS = Constants.FLYWHEEL_NOMINAL_VOLTS;
 
     // ---- Uptake / intake speeds ----
     /** Uptake speed (% of UPTAKE_MAX_RPM) while feeding a ball to the flywheel. */
@@ -46,6 +50,8 @@ public final class ShootTuning {
     public static double SHOT_REARM_RPM = Constants.SHOT_REARM_RPM;
     /** Feed the next ball once the flywheel is back within this below its setpoint (RPM). */
     public static double SHOOT_READY_TOLERANCE_RPM = Constants.SHOOT_READY_TOLERANCE_RPM;
+    /** First ball after the flywheel starts: feed only within this below setpoint (RPM). */
+    public static double FIRST_SHOT_READY_TOLERANCE_RPM = Constants.SHOOT_FIRST_READY_TOLERANCE_RPM;
     /** Extra wait (s) after the flywheel is ready before feeding. 0 = feed immediately. */
     public static double FEED_DELAY_AFTER_READY_SEC = 0.0;
     /**
@@ -80,12 +86,15 @@ public final class ShootTuning {
         m.put("FLYWHEEL_I", FLYWHEEL_I);
         m.put("FLYWHEEL_D", FLYWHEEL_D);
         m.put("FLYWHEEL_F", FLYWHEEL_F);
+        m.put("VOLTAGE_COMP_ENABLED", VOLTAGE_COMP_ENABLED ? 1.0 : 0.0);
+        m.put("NOMINAL_VOLTS", NOMINAL_VOLTS);
         m.put("UPTAKE_FEED_PERCENT", UPTAKE_FEED_PERCENT);
         m.put("UPTAKE_LOAD_PERCENT", UPTAKE_LOAD_PERCENT);
         m.put("SHOOT_INTAKE_POWER", SHOOT_INTAKE_POWER);
         m.put("SHOT_DROP_RPM", SHOT_DROP_RPM);
         m.put("SHOT_REARM_RPM", SHOT_REARM_RPM);
         m.put("SHOOT_READY_TOLERANCE_RPM", SHOOT_READY_TOLERANCE_RPM);
+        m.put("FIRST_SHOT_READY_TOLERANCE_RPM", FIRST_SHOT_READY_TOLERANCE_RPM);
         m.put("FEED_DELAY_AFTER_READY_SEC", FEED_DELAY_AFTER_READY_SEC);
         m.put("LOAD_DELAY_AFTER_SHOT_SEC", LOAD_DELAY_AFTER_SHOT_SEC);
         m.put("PRESTAGE_PENDING_BALL", PRESTAGE_PENDING_BALL ? 1.0 : 0.0);
@@ -110,12 +119,15 @@ public final class ShootTuning {
         m.put("FLYWHEEL_I", Constants.FLYWHEEL_PIDF_I);
         m.put("FLYWHEEL_D", Constants.FLYWHEEL_PIDF_D);
         m.put("FLYWHEEL_F", Constants.FLYWHEEL_PIDF_F);
+        m.put("VOLTAGE_COMP_ENABLED", Constants.FLYWHEEL_VOLTAGE_COMP_ENABLED ? 1.0 : 0.0);
+        m.put("NOMINAL_VOLTS", Constants.FLYWHEEL_NOMINAL_VOLTS);
         m.put("UPTAKE_FEED_PERCENT", Constants.UPTAKE_DEFAULT_SPEED_PERCENT);
         m.put("UPTAKE_LOAD_PERCENT", Constants.UPTAKE_LOAD_SPEED_PERCENT);
         m.put("SHOOT_INTAKE_POWER", Constants.SHOOT_INTAKE_POWER);
         m.put("SHOT_DROP_RPM", Constants.SHOT_DROP_RPM);
         m.put("SHOT_REARM_RPM", Constants.SHOT_REARM_RPM);
         m.put("SHOOT_READY_TOLERANCE_RPM", Constants.SHOOT_READY_TOLERANCE_RPM);
+        m.put("FIRST_SHOT_READY_TOLERANCE_RPM", Constants.SHOOT_FIRST_READY_TOLERANCE_RPM);
         m.put("FEED_DELAY_AFTER_READY_SEC", 0.0);
         m.put("LOAD_DELAY_AFTER_SHOT_SEC", 0.0);
         m.put("PRESTAGE_PENDING_BALL", Constants.SHOOT_PRESTAGE_PENDING_BALL ? 1.0 : 0.0);

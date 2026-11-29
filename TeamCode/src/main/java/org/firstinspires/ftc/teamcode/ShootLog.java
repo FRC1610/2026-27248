@@ -15,7 +15,9 @@ import java.util.Map;
  *   <li><b>shoot_events_&lt;time&gt;.csv</b>: one row per step - BURST_START/BURST_END (shoot
  *       pressed/released), STATE changes, BEAM_BLOCKED/BEAM_CLEAR, SHOT, READY (flywheel
  *       recovered), NUDGE, UNJAM, PARAM (a Panels value changed). Starts with a PARAMS row
- *       holding every ShootTuning value.
+ *       holding every ShootTuning value. Autonomous launches (AutoLauncher) add LAUNCH_START,
+ *       SWING_DONE, TURRET, AIMED, WAIT_NEXT_BALL, NEXT_BALL and LAUNCH_END/LAUNCH_ABORT rows
+ *       ({@link #note}); each launch is its own burst ({@link #endBurst}).
  *   <li><b>shots_&lt;time&gt;.csv</b>: one row per detected shot with the timing of each phase:
  *       wait (ball ready, flywheel not), feed start -&gt; ball leaves beam, beam -&gt; shot,
  *       interval since the previous shot, flywheel RPM at feed, lowest RPM and recovery time
@@ -109,7 +111,7 @@ public class ShootLog {
                     + "rpm_at_feed,rpm_at_contact,contact_underspeed_rpm,min_rpm,max_drop_rpm,"
                     + "recovery_s,load_next_s,nudges,unjams,"
                     + "feed_pct,ready_tol_rpm,feed_delay_s,load_delay_s,load_pct,"
-                    + "pidf\n");
+                    + "pidf,battery_v,pidf_scale\n");
             event(0, "PARAMS", "", ShootTuning.snapshot(), 0, 0, 0, 0, 0, Double.NaN);
         } catch (IOException e) {
             error = e.getMessage();
@@ -122,10 +124,13 @@ public class ShootLog {
      * Records one loop.
      *
      * @param setpointRpm commanded flywheel RPM (0 when off)
+     * @param volts       battery voltage (NaN if unknown)
+     * @param pidfScale   flywheel PIDF battery-compensation multiplier in use
      */
     public void update(double nowSec, LaunchSequence seq, LaunchSequence.State state,
                        boolean shootActive, boolean beamBlocked, double setpointRpm,
-                       double actualRpm, double uptakeRpm, double intakePower, double volts) {
+                       double actualRpm, double uptakeRpm, double intakePower, double volts,
+                       double pidfScale) {
         double underspeed = setpointRpm > 0 ? setpointRpm - actualRpm : 0;
         String st = String.valueOf(state);
 
@@ -159,18 +164,8 @@ public class ShootLog {
                     uptakeRpm, intakePower, volts);
         }
         if (!shootActive && wasShootActive) {
-            finishShotRow();
-            double burstSec = Double.isNaN(burstLastShotSec) ? Double.NaN
-                    : burstLastShotSec - burstStartSec;
-            lastBurstSummary = String.format(Locale.US,
-                    "#%d: %d shots in %.2f s (avg %.2f s/shot), min %.0f RPM",
-                    burst, burstShots, burstSec,
-                    burstShots > 0 ? burstSec / burstShots : Double.NaN, burstMinRpm);
-            event(nowSec, "BURST_END", st, String.format(Locale.US,
-                            "shots=%d;burst_s=%.3f;held_s=%.3f;min_rpm=%.0f",
-                            burstShots, burstSec, nowSec - burstStartSec, burstMinRpm),
-                    setpointRpm, actualRpm, underspeed, uptakeRpm, intakePower, volts);
-            resetBall();
+            writeBurstEnd(nowSec, st, setpointRpm, actualRpm, underspeed, uptakeRpm,
+                    intakePower, volts);
         }
         wasShootActive = shootActive;
         if (shootActive && !Double.isNaN(burstMinRpm)) {
@@ -261,7 +256,8 @@ public class ShootLog {
             shotNextStagedSec = beamBlocked ? nowSec : Double.NaN;
             shotNudges = Double.isNaN(feedStartSec) ? 0 : seq.getNudges() - nudgesAtStart;
             shotUnjams = Double.isNaN(feedStartSec) ? 0 : seq.getUnjams() - unjamsAtStart;
-            shotParams = String.format(Locale.US, "%s,%s,%s,%s,%s,P%s I%s D%s F%s",
+            // pidf = the ShootTuning (base) gains; the hub runs them times pidf_scale.
+            shotParams = String.format(Locale.US, "%s,%s,%s,%s,%s,P%s I%s D%s F%s,%.2f,%.3f",
                     ShootTuning.format(ShootTuning.UPTAKE_FEED_PERCENT),
                     ShootTuning.format(ShootTuning.SHOOT_READY_TOLERANCE_RPM),
                     ShootTuning.format(ShootTuning.FEED_DELAY_AFTER_READY_SEC),
@@ -270,7 +266,7 @@ public class ShootLog {
                     ShootTuning.format(ShootTuning.FLYWHEEL_P),
                     ShootTuning.format(ShootTuning.FLYWHEEL_I),
                     ShootTuning.format(ShootTuning.FLYWHEEL_D),
-                    ShootTuning.format(ShootTuning.FLYWHEEL_F));
+                    ShootTuning.format(ShootTuning.FLYWHEEL_F), volts, pidfScale);
             lastIntervalSec = shotIntervalSec;
             lastFeedToShotSec = shotFeedToShotSec;
             resetBall();
@@ -291,6 +287,46 @@ public class ShootLog {
             flush();
             lastFlushSec = nowSec;
         }
+    }
+
+    private void writeBurstEnd(double nowSec, String st, double setpointRpm, double actualRpm,
+                               double underspeed, double uptakeRpm, double intakePower,
+                               double volts) {
+        finishShotRow();
+        double burstSec = Double.isNaN(burstLastShotSec) ? Double.NaN
+                : burstLastShotSec - burstStartSec;
+        lastBurstSummary = String.format(Locale.US,
+                "#%d: %d shots in %.2f s (avg %.2f s/shot), min %.0f RPM",
+                burst, burstShots, burstSec,
+                burstShots > 0 ? burstSec / burstShots : Double.NaN, burstMinRpm);
+        event(nowSec, "BURST_END", st, String.format(Locale.US,
+                        "shots=%d;burst_s=%.3f;held_s=%.3f;min_rpm=%.0f",
+                        burstShots, burstSec, nowSec - burstStartSec, burstMinRpm),
+                setpointRpm, actualRpm, underspeed, uptakeRpm, intakePower, volts);
+        resetBall();
+    }
+
+    /**
+     * Ends the current burst as if shoot were released (writes BURST_END), e.g. when an
+     * autonomous launch finishes. The next shootActive update then starts a new burst.
+     */
+    public void endBurst(double nowSec, double setpointRpm, double actualRpm) {
+        if (!wasShootActive) return;
+        writeBurstEnd(nowSec, String.valueOf(prevState), setpointRpm, actualRpm,
+                setpointRpm > 0 ? setpointRpm - actualRpm : 0, Double.NaN, Double.NaN,
+                Double.NaN);
+        wasShootActive = false;
+    }
+
+    /**
+     * Writes an extra event row (e.g. AutoLauncher steps). The state column is the last
+     * LaunchSequence state seen.
+     */
+    public void note(double nowSec, String name, String detail, double setpointRpm,
+                     double actualRpm) {
+        event(nowSec, name, String.valueOf(prevState), detail, setpointRpm, actualRpm,
+                setpointRpm > 0 ? setpointRpm - actualRpm : 0, Double.NaN, Double.NaN,
+                Double.NaN);
     }
 
     /** Highest flywheel RPM in the CONTACT_WINDOW_SEC before nowSec (NaN if no readings). */

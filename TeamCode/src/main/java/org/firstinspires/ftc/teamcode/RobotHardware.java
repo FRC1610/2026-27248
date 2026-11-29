@@ -15,6 +15,7 @@ import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 import com.qualcomm.robotcore.hardware.PwmControl;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.hardware.ServoImplEx;
+import com.qualcomm.robotcore.hardware.VoltageSensor;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
@@ -46,6 +47,21 @@ public class RobotHardware {
     private PIDFCoefficients flywheelPidf;
     /** Last flywheel setpoint passed to setFlywheelRpm (0 = off). */
     private double flywheelTargetRpm = 0;
+    // Flywheel battery-voltage compensation (updateFlywheelPidf).
+    private VoltageSensor battery;
+    private final FlywheelVoltageComp voltageComp = new FlywheelVoltageComp();
+    /** ShootTuning gains (P, I, D, F) last sent, before the voltage multiplier. */
+    private final double[] basePidf = {Double.NaN, Double.NaN, Double.NaN, Double.NaN};
+    private double flywheelPidfScale = 1.0;
+    private double lastBatteryVolts = Double.NaN;
+    private long lastVoltageNanos = 0;
+    private long lastPidfNanos = 0;
+    private int lastHeadingWriteTries = 0;
+    private String lastPinpointReadError = "";
+    private String pinpointBusSpeed = "?";
+    /** Last commanded servo positions (NaN until commanded); see getFlowerWedgePosition. */
+    private double lastWedgeCommand = Double.NaN;
+    private double lastTurretCommand = Double.NaN;
     private DigitalChannel allianceToggle;
     private DigitalChannel startPositionToggle;
     private DigitalChannel indexBeam1;
@@ -97,6 +113,10 @@ public class RobotHardware {
                     Constants.FLYWHEEL_PIDF_I, Constants.FLYWHEEL_PIDF_D, Constants.FLYWHEEL_PIDF_F);
         }
         flywheelPidf = flywheel.getPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER);
+        // Battery voltage for the flywheel PIDF compensation; applied on the first
+        // setFlywheelRpm() call.
+        battery = hardwareMap.voltageSensor.iterator().hasNext()
+                ? hardwareMap.voltageSensor.iterator().next() : null;
 
         // Flower wedge servos are mounted opposite each other on the same mechanism, so the
         // right one is reversed: one shared position turns them in opposite directions.
@@ -124,6 +144,7 @@ public class RobotHardware {
         lights.showAlliance(isRedAlliance());
 
         pinpoint = hardwareMap.get(GoBildaPinpointDriver.class, "pinpoint");
+        configurePinpointBusSpeed();
         pinpoint.setOffsets(Constants.FORWARD_POD_Y, Constants.STRAFE_POD_X, DistanceUnit.INCH);
         pinpoint.setEncoderResolution(GoBildaPinpointDriver.GoBildaOdometryPods.goBILDA_4_BAR_POD);
         pinpoint.setEncoderDirections(GoBildaPinpointDriver.EncoderDirection.FORWARD,
@@ -147,15 +168,45 @@ public class RobotHardware {
         refreshLimelightResult();
     }
 
-    /** Pipeline switching is asynchronous; the result reports the actual pipeline. */
+    /**
+     * TeleOp default: the alliance's all-tags pipeline (8 red / 9 blue). Pipeline switching is
+     * asynchronous; the result reports the actual pipeline.
+     */
     public void selectAllianceLimelightPipeline() {
-        int pipeline = isRedAlliance()
-                ? Constants.RED_VISION_PIPELINE : Constants.BLUE_VISION_PIPELINE;
-        if (pipeline != selectedVisionPipeline) {
+        selectLimelightPipeline(isRedAlliance()
+                ? Constants.RED_VISION_PIPELINE : Constants.BLUE_VISION_PIPELINE);
+    }
+
+    /** Switches to a pipeline slot (only sends the switch when it changes). */
+    public void selectLimelightPipeline(int pipeline) {
+        if (pipeline != selectedVisionPipeline && limelight != null) {
             limelight.pipelineSwitch(pipeline);
             selectedVisionPipeline = pipeline;
             latestLimelightResult = null;
         }
+    }
+
+    /**
+     * Pipeline with only one side's tags (limelight-pipelines/README.md): 0 Red Scoring,
+     * 1 Red Audience, 2 Blue Audience, 3 Blue Scoring.
+     */
+    public static int sidePipeline(boolean redAlliance, boolean audienceSide) {
+        if (redAlliance) {
+            return audienceSide ? Constants.PIPELINE_RED_AUDIENCE_SIDE
+                    : Constants.PIPELINE_RED_SCORING_SIDE;
+        }
+        return audienceSide ? Constants.PIPELINE_BLUE_AUDIENCE_SIDE
+                : Constants.PIPELINE_BLUE_SCORING_SIDE;
+    }
+
+    /** Side pipeline for the current alliance and start-position switches. */
+    public int getStartSidePipeline() {
+        return sidePipeline(isRedAlliance(), isAudienceStart());
+    }
+
+    /** Side pipeline for the current alliance, opposite side from the start switch. */
+    public int getOppositeSidePipeline() {
+        return sidePipeline(isRedAlliance(), !isAudienceStart());
     }
 
     /** Cache one result per control loop for telemetry and future vision consumers. */
@@ -274,8 +325,13 @@ public class RobotHardware {
         return uptake.getVelocity() * 60.0 / Constants.UPTAKE_TICKS_PER_REV;
     }
 
-    /** Closed-loop flywheel speed in motor/flywheel RPM, clipped to [0, FLYWHEEL_MAX_RPM]. */
+    /**
+     * Closed-loop flywheel speed in motor/flywheel RPM, clipped to [0, FLYWHEEL_MAX_RPM]. Call
+     * every loop: it also keeps the flywheel PIDF compensated for battery voltage (and applies
+     * Panels edits of the ShootTuning gains).
+     */
     public void setFlywheelRpm(double rpm) {
+        updateFlywheelPidf();
         double target = clip(rpm, 0, Constants.FLYWHEEL_MAX_RPM);
         flywheelTargetRpm = target;
         if (target == 0) {
@@ -295,6 +351,7 @@ public class RobotHardware {
         flowerWedgeRight.setPosition(p);
         flowerWedgeLeft.setPwmEnable();
         flowerWedgeRight.setPwmEnable();
+        lastWedgeCommand = p;
     }
 
     /** Moves the flower wedge to its UP or DOWN preset. */
@@ -308,12 +365,18 @@ public class RobotHardware {
      */
     public boolean isFlowerWedgeUp() {
         double p = getFlowerWedgePosition();
+        if (Double.isNaN(p)) return true; // never commanded: treat as UP (the safe default)
         return Math.abs(p - Constants.FLOWER_WEDGE_UP) <= Math.abs(p - Constants.FLOWER_WEDGE_DOWN);
     }
 
-    /** Last commanded flower wedge position (servos have no position feedback). */
+    /**
+     * Last commanded flower wedge position (servos have no position feedback). Remembered here,
+     * not read back from the servo: when the auto timer stops an OpMode, the SDK can reset the
+     * servo controller before the OpMode's finally runs, and the servo then reports NaN (which
+     * made the AutoHandoff report DOWN for a wedge that was UP).
+     */
     public double getFlowerWedgePosition() {
-        return flowerWedgeLeft.getPosition();
+        return lastWedgeCommand;
     }
 
     /**
@@ -330,14 +393,18 @@ public class RobotHardware {
     /** Turret servo position, clipped to [TURRET_MIN_POSITION, TURRET_MAX_POSITION]. */
     public void setTurretPosition(double position) {
         // Position first, then enable (see setFlowerWedgePosition).
-        turret.setPosition(clip(position,
-                Constants.TURRET_MIN_POSITION, Constants.TURRET_MAX_POSITION));
+        double p = clip(position, Constants.TURRET_MIN_POSITION, Constants.TURRET_MAX_POSITION);
+        turret.setPosition(p);
         turret.setPwmEnable();
+        lastTurretCommand = p;
     }
 
-    /** Last commanded turret position (servo has no position feedback). */
+    /**
+     * Last commanded turret position (servo has no position feedback). Remembered here, not read
+     * back from the servo (see getFlowerWedgePosition).
+     */
     public double getTurretPosition() {
-        return turret.getPosition();
+        return lastTurretCommand;
     }
 
     /** Raw encoder velocities in ticks/sec (gear ratios not yet specified for these motors). */
@@ -358,10 +425,76 @@ public class RobotHardware {
         return flywheelPidf;
     }
 
-    /** Applies new flywheel velocity PIDF gains (hub units) and re-reads the active gains. */
+    /**
+     * Applies new flywheel velocity PIDF gains (hub units) as-is and re-reads the active gains.
+     * Note: setFlywheelRpm() re-applies the ShootTuning gains (voltage compensated) when the
+     * battery voltage or those gains change.
+     */
     public void setFlywheelPidf(double p, double i, double d, double f) {
         flywheel.setVelocityPIDFCoefficients(p, i, d, f);
         flywheelPidf = flywheel.getPIDFCoefficients(DcMotor.RunMode.RUN_USING_ENCODER);
+    }
+
+    /**
+     * Keeps the hub's flywheel PIDF at the ShootTuning gains times
+     * NOMINAL_VOLTS / filtered battery volts (FlywheelVoltageComp). Reads the battery at most
+     * every FLYWHEEL_VOLTAGE_SAMPLE_SEC; sends new gains when the ShootTuning gains change (right
+     * away) or the multiplier moves more than FLYWHEEL_PIDF_MIN_SCALE_CHANGE (at most every
+     * FLYWHEEL_PIDF_UPDATE_MIN_SEC). Does nothing if FLYWHEEL_USE_TUNED_PIDF is false.
+     */
+    private void updateFlywheelPidf() {
+        if (!Constants.FLYWHEEL_USE_TUNED_PIDF || flywheel == null) return;
+        long now = System.nanoTime();
+        if (battery != null && (lastVoltageNanos == 0
+                || now - lastVoltageNanos >= Constants.FLYWHEEL_VOLTAGE_SAMPLE_SEC * 1e9)) {
+            double dtSec = lastVoltageNanos == 0 ? 0 : (now - lastVoltageNanos) / 1e9;
+            try {
+                lastBatteryVolts = battery.getVoltage();
+            } catch (RuntimeException e) {
+                lastBatteryVolts = Double.NaN;
+            }
+            voltageComp.addSample(lastBatteryVolts, dtSec);
+            lastVoltageNanos = now;
+        }
+        double scale = ShootTuning.VOLTAGE_COMP_ENABLED
+                ? FlywheelVoltageComp.scale(ShootTuning.NOMINAL_VOLTS,
+                voltageComp.getFilteredVolts())
+                : 1.0;
+        boolean gainsChanged = ShootTuning.FLYWHEEL_P != basePidf[0]
+                || ShootTuning.FLYWHEEL_I != basePidf[1]
+                || ShootTuning.FLYWHEEL_D != basePidf[2]
+                || ShootTuning.FLYWHEEL_F != basePidf[3];
+        boolean scaleChanged = Math.abs(scale - flywheelPidfScale)
+                > Constants.FLYWHEEL_PIDF_MIN_SCALE_CHANGE;
+        boolean due = now - lastPidfNanos >= Constants.FLYWHEEL_PIDF_UPDATE_MIN_SEC * 1e9;
+        if (!gainsChanged && !(scaleChanged && due)) return;
+        basePidf[0] = ShootTuning.FLYWHEEL_P;
+        basePidf[1] = ShootTuning.FLYWHEEL_I;
+        basePidf[2] = ShootTuning.FLYWHEEL_D;
+        basePidf[3] = ShootTuning.FLYWHEEL_F;
+        flywheelPidfScale = scale;
+        lastPidfNanos = now;
+        // setVelocityPIDFCoefficients selects the PIDF algorithm (as tuned). No read-back (saves
+        // a hub command); getFlywheelPidf() reports what was sent.
+        double p = basePidf[0] * scale, i = basePidf[1] * scale;
+        double d = basePidf[2] * scale, f = basePidf[3] * scale;
+        flywheel.setVelocityPIDFCoefficients(p, i, d, f);
+        flywheelPidf = new PIDFCoefficients(p, i, d, f);
+    }
+
+    /** Last battery reading (V), taken by setFlywheelRpm(); NaN before the first. */
+    public double getBatteryVolts() {
+        return lastBatteryVolts;
+    }
+
+    /** Filtered battery voltage used for the flywheel compensation (V). */
+    public double getFilteredBatteryVolts() {
+        return voltageComp.getFilteredVolts();
+    }
+
+    /** Current flywheel PIDF multiplier (NOMINAL_VOLTS / filtered volts; 1 = uncompensated). */
+    public double getFlywheelPidfScale() {
+        return flywheelPidfScale;
     }
 
     public double getFlywheelRpm() {
@@ -415,14 +548,122 @@ public class RobotHardware {
         }
     }
 
+    /**
+     * Sets the Pinpoint heading and checks it took effect: writes it, waits briefly, reads it
+     * back, and retries (up to 3 writes) if the read-back is more than 1 degree off or the read
+     * failed. Blocks for up to ~0.1 s, so call it during INIT only.
+     *
+     * @return the heading read back after the last write (rad), NaN if it could not be read
+     */
+    public double setPinpointHeadingVerified(double headingRad) {
+        double readBack = Double.NaN;
+        lastHeadingWriteTries = 0;
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            lastHeadingWriteTries = attempt;
+            setPinpointHeading(headingRad);
+            try {
+                Thread.sleep(25);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+            if (updatePinpoint()) {
+                try {
+                    readBack = pinpoint.getPosition().getHeading(AngleUnit.RADIANS);
+                } catch (RuntimeException e) {
+                    readBack = Double.NaN;
+                }
+                if (Double.isFinite(readBack) && Math.abs(Math.toDegrees(
+                        AngleUnit.normalizeRadians(readBack - headingRad))) <= 1.0) {
+                    return readBack;
+                }
+            }
+        }
+        return readBack;
+    }
+
+    /** Writes used by the last setPinpointHeadingVerified() call (1-3). */
+    public int getLastHeadingWriteTries() {
+        return lastHeadingWriteTries;
+    }
+
     /** Reads the Pinpoint; false if the read failed (e.g. I2C cable out). */
     public boolean updatePinpoint() {
         try {
             pinpoint.update();
+            lastPinpointReadError = "";
             return true;
         } catch (RuntimeException e) {
+            lastPinpointReadError = e.getClass().getSimpleName()
+                    + (e.getMessage() == null ? "" : ": " + e.getMessage());
             return false;
         }
+    }
+
+    /**
+     * Sets the Pinpoint's I2C bus speed. The FTC driver runs it at FAST_400K; with
+     * PINPOINT_I2C_STANDARD_SPEED it is lowered to STANDARD_100K, which tolerates noise and long
+     * cables much better (2026-11-28: ~1 FAULT_BAD_READ every 1-4 s at 400 kHz, robot still).
+     * The speed is a per-bus hub setting, so Pedro's reads of the same Pinpoint use it too.
+     */
+    private void configurePinpointBusSpeed() {
+        if (!Constants.PINPOINT_I2C_STANDARD_SPEED) {
+            pinpointBusSpeed = "FAST_400K (driver default)";
+            return;
+        }
+        try {
+            Object client = pinpoint.getDeviceClient();
+            if (client instanceof com.qualcomm.hardware.lynx.LynxI2cDeviceSynch) {
+                ((com.qualcomm.hardware.lynx.LynxI2cDeviceSynch) client).setBusSpeed(
+                        com.qualcomm.hardware.lynx.LynxI2cDeviceSynch.BusSpeed.STANDARD_100K);
+                pinpointBusSpeed = "STANDARD_100K";
+            } else {
+                pinpointBusSpeed = "unchanged (client " + client.getClass().getSimpleName() + ")";
+            }
+        } catch (RuntimeException e) {
+            pinpointBusSpeed = "unchanged (" + e.getClass().getSimpleName() + ")";
+        }
+    }
+
+    /** Exception from the last failed updatePinpoint() ("" if the last read worked). */
+    public String getLastPinpointReadError() {
+        return lastPinpointReadError;
+    }
+
+    /**
+     * Pinpoint status from its last read: READY, CALIBRATING, NOT_READY, FAULT_BAD_READ,
+     * FAULT_X_POD_NOT_DETECTED, FAULT_Y_POD_NOT_DETECTED, FAULT_NO_PODS_DETECTED,
+     * FAULT_IMU_RUNAWAY (or UNREADABLE).
+     */
+    public String getPinpointStatusName() {
+        try {
+            return String.valueOf(pinpoint.getDeviceStatus());
+        } catch (RuntimeException e) {
+            return "UNREADABLE";
+        }
+    }
+
+    /**
+     * One-line Pinpoint diagnostics for the heading log: status, last read error, the
+     * Pinpoint's own loop time (us) and update frequency (Hz), and the I2C bus/port.
+     */
+    public String getPinpointDiagnostics() {
+        String loop;
+        try {
+            loop = String.format(java.util.Locale.US, "loop_us=%d;freq_hz=%.0f",
+                    pinpoint.getLoopTime(), pinpoint.getFrequency());
+        } catch (RuntimeException e) {
+            loop = "loop=UNREADABLE";
+        }
+        String where;
+        try {
+            where = pinpoint.getConnectionInfo();
+        } catch (RuntimeException e) {
+            where = "?";
+        }
+        return "status=" + getPinpointStatusName()
+                + ";read_error=" + (lastPinpointReadError.isEmpty() ? "none" : lastPinpointReadError)
+                + ";" + loop + ";bus_speed=" + pinpointBusSpeed + ";i2c=" + where;
     }
 
     /** True if the Pinpoint's last status read is READY. */
@@ -475,9 +716,28 @@ public class RobotHardware {
         return new RevHubOrientationOnRobot(lean.multiply(base, 0));
     }
 
+    /**
+     * Start heading offset added to the Pinpoint heading for field-centric driving: the
+     * alliance's offset, turned 180 degrees for a SECONDARY start position (Blue Audience or Red
+     * Scoring), where the robot starts facing the other way.
+     */
     public double getHeadingOffsetRadians() {
-        return isRedAlliance()
+        double offset = isRedAlliance()
                 ? Constants.RED_START_HEADING_OFFSET_RAD : Constants.BLUE_START_HEADING_OFFSET_RAD;
+        return isSecondaryStart() ? offset + Math.PI : offset;
+    }
+
+    /** Current switches select a SECONDARY start (Blue Audience or Red Scoring). */
+    public boolean isSecondaryStart() {
+        return isSecondaryStart(isRedAlliance(), isAudienceStart());
+    }
+
+    /**
+     * PRIMARY starts (hive already tipped up): Blue Scoring, Red Audience. SECONDARY: Blue
+     * Audience, Red Scoring.
+     */
+    public static boolean isSecondaryStart(boolean redAlliance, boolean audienceStart) {
+        return redAlliance != audienceStart;
     }
 
     public void fieldCentricDrive(double x, double y, double turn, double heading, double speed) {

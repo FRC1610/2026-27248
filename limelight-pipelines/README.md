@@ -13,6 +13,16 @@ Backups of the Limelight 3A pipelines (`.vpr` files). No pipelines are stored he
 | 8 | All Red tags (red alliance default) | `PIPELINE_ALL_RED_TAGS` |
 | 9 | All Blue tags (blue alliance default) | `PIPELINE_ALL_BLUE_TAGS` |
 
+**TeleOp** uses 8 / 9 (all of the alliance's tags). **Autonomous** uses the side pipelines
+(only the tags it aims at), from the alliance and start-position switches:
+
+| Switches | Forward launches (launch 1, SECONDARY) | Reversed launches (Full Auto 2 and 3) |
+| --- | --- | --- |
+| Blue Scoring | 3 | 2 |
+| Blue Audience | 2 | 3 |
+| Red Scoring | 0 | 1 |
+| Red Audience | 1 | 0 |
+
 ## Backing up
 
 1. Connect to the Limelight web interface (`http://limelight.local:5801`, or through Panels).
