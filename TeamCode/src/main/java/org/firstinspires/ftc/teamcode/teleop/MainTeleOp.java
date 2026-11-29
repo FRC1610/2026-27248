@@ -3,6 +3,7 @@ package org.firstinspires.ftc.teamcode.teleop;
 import com.bylazar.telemetry.PanelsTelemetry;
 import com.bylazar.telemetry.TelemetryManager;
 import com.qualcomm.hardware.limelightvision.LLResult;
+import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.PIDFCoefficients;
@@ -29,6 +30,7 @@ import java.io.FileWriter;
 import java.io.IOException;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 
 @TeleOp(name = "Main 2026", group = "TeleOp")
@@ -60,6 +62,13 @@ public class MainTeleOp extends LinearOpMode {
             // zeroing it, and start the turret and flower wedge where autonomous left them.
             handoff = AutoHandoff.take();
             robot.init(hardwareMap, handoff == null);
+            // Bulk reads: one hub command per hub per loop fetches every motor encoder/velocity
+            // and digital input (toggles, beam), instead of one command per read (~2-3 ms each;
+            // loops were 39-45 ms without it). MANUAL: the cache is cleared once per loop below.
+            List<LynxModule> hubs = hardwareMap.getAll(LynxModule.class);
+            for (LynxModule hub : hubs) {
+                hub.setBulkCachingMode(LynxModule.BulkCachingMode.MANUAL);
+            }
             boolean handoffHeading = handoff != null
                     && Double.isFinite(handoff.pinpointHeadingRad);
             // heading_log.csv: what happened to the handoff (taken / none / expired).
@@ -102,6 +111,7 @@ public class MainTeleOp extends LinearOpMode {
             // INIT loop instead of waitForStart() so the lights, Limelight pipeline and the
             // telemetry follow allianceToggle and startPositionToggle until START.
             while (opModeInInit()) {
+                for (LynxModule hub : hubs) hub.clearBulkCache();
                 robot.selectAllianceLimelightPipeline();
                 robot.lights.showAlliance(robot.isRedAlliance());
                 addInitTelemetry();
@@ -180,6 +190,7 @@ public class MainTeleOp extends LinearOpMode {
             ElapsedTime loopTimer = new ElapsedTime();
             double lastLoopSec = loopTimer.seconds();
             while (opModeIsActive()) {
+                for (LynxModule hub : hubs) hub.clearBulkCache();
                 double nowSec = loopTimer.seconds();
                 double dtSec = nowSec - lastLoopSec;
                 lastLoopSec = nowSec;
@@ -224,9 +235,13 @@ public class MainTeleOp extends LinearOpMode {
                 double fusedHeading = headingFusion.update(pinpointOk, pinpointHeading, imuYaw);
                 double realignHeading = headingFusion.takeRealignRequest();
                 HeadingFusion.Source headingSource = headingFusion.getSource();
-                headingMonitor.update(nowSec, pinpointOk, pinpointHeading, imuYaw, fusedHeading,
-                        headingSource, robot::getPinpointStatusName,
-                        robot::getPinpointDiagnostics);
+                // Not once stop is requested: the SDK may already be shutting the hardware down
+                // (Pinpoint NOT_READY, loop/freq 0), which is not a real dropout.
+                if (!isStopRequested()) {
+                    headingMonitor.update(nowSec, pinpointOk, pinpointHeading, imuYaw,
+                            fusedHeading, headingSource, robot::getPinpointStatusName,
+                            robot::getPinpointDiagnostics);
+                }
                 if (!Double.isNaN(realignHeading)) {
                     headingMonitor.log(nowSec, "PINPOINT_REALIGN", String.format(Locale.US,
                             "pinpoint_deg=%.1f;set_to_deg=%.1f (from IMU)",
