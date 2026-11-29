@@ -59,9 +59,17 @@ public final class Constants {
      * Tuned 2026-11-22 with Launcher Tuning at 2575 RPM: F 22.5 holds speed (~12.6 V) with no
      * overshoot; P 30 recovers from a shot in ~0.22 s (P 10: ~0.8 s); I kept small (0.5) to trim
      * battery-voltage drift - I 3 caused +150 RPM overshoot after shots and +770 RPM at spin-up.
-     * P 30 / I 0.5 together still needs a confirmation run (spin-up and 5+ shots).
+     * Confirmed 2026-11-29 in Main 2026 at 2500 RPM (~12 V, voltage comp on), 12+ shots each:
+     * P 30 -> 35 cut the mean shot drop 293 -> 279 RPM (max 357 -> 314) and recovery
+     * 0.16 -> 0.14 s. I 1.0 overshot +243 RPM at spin-up, which hid the first shot from
+     * SHOT_DROP_RPM detection and triggered false stuck recovery, so I stays 0.5.
+     * P 45 (2026-11-29, 20 shots): same ~348 RPM contact-to-bottom dip (the motor is near full
+     * power during it, so gains can't shrink it), but contact RPM sd 30 -> 13 (18/20 at 2571)
+     * and no creep from ball 1 to 4. Contact sits ~+67 RPM over setpoint; aim was set with it.
+     * Also tried: I 0 / F 22.5 never reached setpoint (~2400); I 0 / F 25 centred it but sd 26
+     * and 0.32 s recovery; I 0.25 / F 25 ran ~+85 RPM fast with sd 25.
      */
-    public static final double FLYWHEEL_PIDF_P = 30.0;
+    public static final double FLYWHEEL_PIDF_P = 45.0;
     public static final double FLYWHEEL_PIDF_I = 0.5;
     public static final double FLYWHEEL_PIDF_D = 0.0;
     public static final double FLYWHEEL_PIDF_F = 22.5;
@@ -115,10 +123,19 @@ public final class Constants {
     /** false = Main 2026 never reverses/pushes a stuck ball automatically. */
     public static final boolean UPTAKE_STUCK_RECOVERY_ENABLED = true;
     /**
-     * A shot is detected when the flywheel falls this far below its setpoint (RPM). Logged dips
-     * are 270-400 RPM, so 200 still catches every shot.
+     * A shot is detected when the flywheel falls this far below max(setpoint, recent peak) (RPM).
+     * Logged dips are 230-400 RPM, so 200 still catches every shot.
      */
     public static final double SHOT_DROP_RPM = 200.0;
+    /**
+     * Shot drops are measured from max(setpoint, recent peak RPM), not just the setpoint, so a
+     * shot taken while the flywheel is overspeed is still detected. The peak decays at this rate
+     * (RPM/s): a ball pulls the flywheel down 250-350 RPM within ~0.05-0.1 s, far faster than
+     * the PID ever brings it back down from an overshoot. 2026-11-29 replay of the Main log:
+     * setpoint-only detection missed 4 shots fed at 2570-2700 RPM (each then ran false stuck
+     * recovery); 200-800 RPM/s all caught them with no false shots.
+     */
+    public static final double SHOT_PEAK_DECAY_RPM_PER_SEC = 400.0;
     /**
      * Shot detection (re-)arms once the flywheel is back within this of its setpoint (RPM). Must
      * be below SHOT_DROP_RPM, and the feed can't start before re-arming, so this also caps
@@ -130,8 +147,10 @@ public final class Constants {
      * after a shot. 150 (2026-11-27, "feed early"): the ball takes ~0.45 s from feed start to
      * the flywheel, which finishes recovering meanwhile; at 50 the contact RPM was always within
      * -57/+71 of setpoint. Check contact_underspeed_rpm in shots_*.csv.
+     * 75 (2026-11-29, P 35): at 150 the 2nd ball of each burst fed at 2357 RPM (143 under);
+     * at 75 the lowest feed was 2443 (mean 2446 -> 2492) with the same ~1.13 s shot interval.
      */
-    public static final double SHOOT_READY_TOLERANCE_RPM = 150.0;
+    public static final double SHOOT_READY_TOLERANCE_RPM = 75.0;
     /**
      * The first ball after the flywheel starts (no shot yet, e.g. a spin-up from rest) is fed
      * only once the flywheel is within this far below its setpoint (RPM). Feeding at

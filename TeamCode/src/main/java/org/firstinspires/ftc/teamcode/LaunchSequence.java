@@ -22,8 +22,10 @@ package org.firstinspires.ftc.teamcode;
  *       yet. While FEEDING or PUSHING with the ball still in the beam (not yet passed), the
  *       intake is pulsed: NUDGE_DELAY_SEC off, NUDGE_PULSE_SEC on, repeating until the ball
  *       leaves the beam ({@link #isIntakeNudging()}).
- *   <li><b>Shot:</b> the flywheel falling more than SHOT_DROP_RPM below its setpoint. Detection
- *       (re-)arms once the flywheel is back within SHOT_REARM_RPM, so spin-up does not count.
+ *   <li><b>Shot:</b> the flywheel falling more than SHOT_DROP_RPM below its setpoint or its
+ *       recent peak, whichever is higher (the peak decays at SHOT_PEAK_DECAY_RPM_PER_SEC), so a
+ *       ball fed while the flywheel is overspeed still counts. Detection (re-)arms once the
+ *       flywheel is back within SHOT_REARM_RPM of its setpoint, so spin-up does not count.
  *   <li><b>Pre-stage:</b> if shoot starts with a ball already past the beam (it coasted into
  *       the uptake while loading), the uptake first reverses it back to the beam
  *       (REVERSING, {@link #isPrestaging()}) so it gets a running start, then it is fed normally.
@@ -66,6 +68,8 @@ public class LaunchSequence {
     private boolean ballPending = false;
     private boolean shotArmed = false;
     private boolean flywheelReady = false;
+    /** Recent peak flywheel RPM, decaying at SHOT_PEAK_DECAY_RPM_PER_SEC (shot detection). */
+    private double peakRpm = 0;
     /** A shot has happened since the flywheel was turned on (feed-early tolerance applies). */
     private boolean recoveringFromShot = false;
     private double readyHeldSec = 0;
@@ -148,13 +152,20 @@ public class LaunchSequence {
         sinceShotSec += dtSec;
         if (setpointRpm > 0) {
             double underspeed = setpointRpm - actualRpm;
-            if (shotArmed && underspeed > ShootTuning.SHOT_DROP_RPM) {
+            // Measure the drop from the recent peak too, so a shot fed while the flywheel is
+            // overspeed (overshoot, rebound) still counts. The slow decay lets the peak follow
+            // the PID settling back down without that ever looking like a shot.
+            peakRpm = Math.max(actualRpm,
+                    peakRpm - Constants.SHOT_PEAK_DECAY_RPM_PER_SEC * dtSec);
+            double drop = Math.max(setpointRpm, peakRpm) - actualRpm;
+            if (shotArmed && drop > ShootTuning.SHOT_DROP_RPM) {
                 shotThisLoop = true;
                 shots++;
                 shotArmed = false;
                 flywheelReady = false;
                 ballPending = false;
                 sinceShotSec = 0;
+                peakRpm = actualRpm;
             } else if (!shotArmed && underspeed < ShootTuning.SHOT_REARM_RPM) {
                 shotArmed = true;
             }
@@ -172,6 +183,7 @@ public class LaunchSequence {
             shotArmed = false;
             flywheelReady = false;
             recoveringFromShot = false; // flywheel off: the next shot starts from a spin-up
+            peakRpm = actualRpm;
         }
         readyHeldSec = flywheelReady ? readyHeldSec + dtSec : 0;
         if (shotThisLoop) {
