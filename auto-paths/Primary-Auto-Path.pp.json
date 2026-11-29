@@ -1,9 +1,10 @@
 {
   "version": "2.0.0",
-  "timestamp": "2026-11-29T15:52:18.250Z",
+  "timestamp": "2026-11-29T16:28:13.994Z",
   "startPoint": {
     "x": 83.23715958505308,
-    "y": 132.63573527785965,
+    "y": 132.50928308840477,
+    "name": "Primary Start",
     "locked": false,
     "headingDeg": 90
   },
@@ -135,8 +136,8 @@
       },
       "controlPoints": [
         {
-          "x": 137.6289502348729,
-          "y": 63.87054223587778
+          "x": 124.3519816498759,
+          "y": 72.3507970472747
         }
       ],
       "heading": {
@@ -255,7 +256,7 @@
         "reverse": true,
         "degrees": 0,
         "startDeg": -90,
-        "endDeg": 180,
+        "endDeg": -90,
         "piecewiseHeading": {
           "segments": [
             {
@@ -471,11 +472,11 @@
     "strafeVelocity": 65,
     "aVelocity": 3.141592653589793,
     "kFriction": 0.1,
-    "rLength": 16,
-    "rWidth": 16,
+    "rLength": 17.75,
+    "rWidth": 15,
     "drivetrainOffsetX": 0,
     "drivetrainOffsetY": 0,
-    "safetyMargin": 1,
+    "safetyMargin": 1.5,
     "maxAcceleration": 50,
     "maxDeceleration": 50
   },
