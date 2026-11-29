@@ -87,6 +87,13 @@ public final class ShootTuning {
     public static double INTAKE_UNJAM_REVERSE_SEC = Constants.INTAKE_UNJAM_REVERSE_SEC;
     public static int MAX_INTAKE_UNJAMS_PER_BALL = Constants.MAX_INTAKE_UNJAMS_PER_BALL;
 
+    // ---- Shoot on the move (turret lead) ----
+    public static boolean SOTM_ENABLED = Constants.SOTM_ENABLED;
+    /** Ball speed along the floor (in/s); lower = more lead. */
+    public static double SOTM_BALL_SPEED_IPS = Constants.SOTM_BALL_SPEED_IPS;
+    public static double SOTM_LEAD_GAIN = Constants.SOTM_LEAD_GAIN;
+    public static double SOTM_MAX_LEAD_DEG = Constants.SOTM_MAX_LEAD_DEG;
+
     /** Current values, in a fixed order (for logs and change detection). */
     public static Map<String, Double> values() {
         Map<String, Double> m = new LinkedHashMap<>();
@@ -122,6 +129,10 @@ public final class ShootTuning {
         m.put("INTAKE_UNJAM_POWER", INTAKE_UNJAM_POWER);
         m.put("INTAKE_UNJAM_REVERSE_SEC", INTAKE_UNJAM_REVERSE_SEC);
         m.put("MAX_INTAKE_UNJAMS_PER_BALL", (double) MAX_INTAKE_UNJAMS_PER_BALL);
+        m.put("SOTM_ENABLED", SOTM_ENABLED ? 1.0 : 0.0);
+        m.put("SOTM_BALL_SPEED_IPS", SOTM_BALL_SPEED_IPS);
+        m.put("SOTM_LEAD_GAIN", SOTM_LEAD_GAIN);
+        m.put("SOTM_MAX_LEAD_DEG", SOTM_MAX_LEAD_DEG);
         return m;
     }
 
@@ -160,6 +171,10 @@ public final class ShootTuning {
         m.put("INTAKE_UNJAM_POWER", Constants.INTAKE_UNJAM_POWER);
         m.put("INTAKE_UNJAM_REVERSE_SEC", Constants.INTAKE_UNJAM_REVERSE_SEC);
         m.put("MAX_INTAKE_UNJAMS_PER_BALL", (double) Constants.MAX_INTAKE_UNJAMS_PER_BALL);
+        m.put("SOTM_ENABLED", Constants.SOTM_ENABLED ? 1.0 : 0.0);
+        m.put("SOTM_BALL_SPEED_IPS", Constants.SOTM_BALL_SPEED_IPS);
+        m.put("SOTM_LEAD_GAIN", Constants.SOTM_LEAD_GAIN);
+        m.put("SOTM_MAX_LEAD_DEG", Constants.SOTM_MAX_LEAD_DEG);
         return m;
     }
 

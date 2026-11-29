@@ -19,6 +19,7 @@ import org.firstinspires.ftc.teamcode.HeadingFusion;
 import org.firstinspires.ftc.teamcode.HeadingLog;
 import org.firstinspires.ftc.teamcode.HeadingMonitor;
 import org.firstinspires.ftc.teamcode.RobotHardware;
+import org.firstinspires.ftc.teamcode.ShootOnTheMove;
 import org.firstinspires.ftc.teamcode.ShootLog;
 import org.firstinspires.ftc.teamcode.LaunchSequence;
 import org.firstinspires.ftc.teamcode.ShootTuning;
@@ -107,6 +108,7 @@ public class MainTeleOp extends LinearOpMode {
                     ? handoff.turretPosition : Constants.TURRET_HOLD_POSITION;
             robot.setTurretPosition(turretStart);
             TurretTracker turretTracker = new TurretTracker(turretStart);
+            ShootOnTheMove shootOnTheMove = new ShootOnTheMove();
 
             // INIT loop instead of waitForStart() so the lights, Limelight pipeline and the
             // telemetry follow allianceToggle and startPositionToggle until START.
@@ -136,6 +138,7 @@ public class MainTeleOp extends LinearOpMode {
             // released.
             boolean shootCancelled = false;
             boolean yPreviouslyPressed = false;
+            boolean start2PreviouslyPressed = false;
             boolean dpadRightPreviouslyPressed = false;
             boolean dpadLeftPreviouslyPressed = false;
             LaunchSequence launchSequence = new LaunchSequence(robot.isBallAtUptake());
@@ -158,7 +161,8 @@ public class MainTeleOp extends LinearOpMode {
                         + "actual_rpm,flywheel_ready,shots,shoot_held,shoot_state,uptake_status,"
                         + "uptake_cmd,uptake_rpm,unjams,unjams_this_ball,intake_power,"
                         + "battery_v,heading_source,pinpoint_ok,pinpoint_deg,imu_deg,"
-                        + "drive_heading_deg\n");
+                        + "drive_heading_deg,vel_fwd_ips,vel_left_ips,goal_dist_in,"
+                        + "turret_state,turret_goal_deg,turret_lead_deg,turret_cmd_deg\n");
                 logPath = file.getAbsolutePath();
             } catch (IOException e) {
                 log = null;
@@ -302,6 +306,14 @@ public class MainTeleOp extends LinearOpMode {
                 // stops sending data, the turret returns to the INIT (hold) position until it
                 // comes back. When not aiming, the turret holds and the tracker starts fresh.
                 LLResult vision = robot.getLatestLimelightResult();
+                // Shoot on the move: robot velocity (Pinpoint) and goal distance (Limelight),
+                // updated every loop so the velocity is current when aiming starts.
+                double goalDistanceIn = RobotHardware.getTargetDistanceInches(vision,
+                        robot.getSelectedVisionPipeline());
+                shootOnTheMove.update(pinpointOk, pose.getX(DistanceUnit.INCH),
+                        pose.getY(DistanceUnit.INCH), pinpointHeading, goalDistanceIn, dtSec);
+                turretTracker.setTranslation(shootOnTheMove.getForwardIps(),
+                        shootOnTheMove.getLeftIps(), shootOnTheMove.getDistanceIn());
                 if (turretAiming && !TurretTracker.isLimelightReceiving(vision)) {
                     robot.setTurretPosition(turretTracker.limelightLost());
                 } else if (turretAiming) {
@@ -462,6 +474,13 @@ public class MainTeleOp extends LinearOpMode {
                 }
                 yPreviouslyPressed = gamepad2.y;
 
+                // Shoot on the move (gamepad2 START): toggles the turret lead / sideways-motion
+                // tracking. Flips ShootTuning.SOTM_ENABLED, so Panels shows the same state.
+                if (gamepad2.start && !start2PreviouslyPressed) {
+                    ShootTuning.SOTM_ENABLED = !ShootTuning.SOTM_ENABLED;
+                }
+                start2PreviouslyPressed = gamepad2.start;
+
                 // ---- Log (flushed about once a second) ----
                 if (log != null) {
                     try {
@@ -476,11 +495,17 @@ public class MainTeleOp extends LinearOpMode {
                                 uptakeStatus.replace(' ', '_'), uptakeCmd, uptakeRpm,
                                 launchSequence.getUnjams(), launchSequence.getUnjamsThisBall(),
                                 intakePower, volts)
-                                + String.format(Locale.US, ",%s,%d,%.1f,%.1f,%.1f\n",
+                                + String.format(Locale.US, ",%s,%d,%.1f,%.1f,%.1f",
                                 headingSource, pinpointOk ? 1 : 0,
                                 Math.toDegrees(pinpointHeading), Math.toDegrees(imuYaw),
                                 headingValid ? AngleUnit.normalizeDegrees(Math.toDegrees(heading))
-                                        : Double.NaN));
+                                        : Double.NaN)
+                                + String.format(Locale.US, ",%.1f,%.1f,%.1f,%s,%.1f,%.2f,%.1f\n",
+                                shootOnTheMove.getForwardIps(), shootOnTheMove.getLeftIps(),
+                                shootOnTheMove.getDistanceIn(),
+                                turretAiming ? turretTracker.getState() : "OFF",
+                                turretTracker.getAimAngleDeg(), turretTracker.getLeadDeg(),
+                                turretTracker.getCommandedAngleDeg()));
                         if (nowSec - lastFlushSec > 1.0) {
                             log.flush();
                             lastFlushSec = nowSec;
@@ -519,6 +544,8 @@ public class MainTeleOp extends LinearOpMode {
                 telemetry.addData("Target dist (in)", Double.isNaN(targetDistanceIn)
                         ? "no target" : String.format(Locale.US, "%.1f", targetDistanceIn));
                 telemetry.addData("Tracking", turretAiming ? "ON" : "OFF");
+                telemetry.addData("Shoot on move (GP2 START)",
+                        ShootTuning.SOTM_ENABLED ? "ON" : "OFF");
                 telemetry.update();
 
                 // ---- Panels: full detail; plain numbers so they can be graphed ----
@@ -586,6 +613,11 @@ public class MainTeleOp extends LinearOpMode {
                         ? "TRACKING " + turretTracker.getState() : "OFF (hold)");
                 panels.addData("Turret position", robot.getTurretPosition());
                 panels.addData("Turret angle cmd (deg)", turretTracker.getCommandedAngleDeg());
+                panels.addData("SOTM lead (deg)", turretTracker.getLeadDeg());
+                panels.addData("SOTM velocity fwd/left (in/s)", String.format(Locale.US,
+                        "%.0f / %.0f", shootOnTheMove.getForwardIps(),
+                        shootOnTheMove.getLeftIps()));
+                panels.addData("SOTM goal distance (in)", shootOnTheMove.getDistanceIn());
                 addPanelsVision(panels, vision);
                 panels.addData("Battery (V)", volts);
                 panels.addData("Battery filtered (V)", robot.getFilteredBatteryVolts());

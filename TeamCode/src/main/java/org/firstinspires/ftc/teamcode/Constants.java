@@ -464,4 +464,31 @@ public final class Constants {
      * Main 2026 starts here and returns here when aiming is off.
      */
     public static final double TURRET_HOLD_POSITION = 0.23;
+
+    // ---- Shoot on the move (turret lead only; ShootOnTheMove, TurretTracker) ----
+    /**
+     * true = while the turret tracks, it also follows the goal as the robot moves sideways and
+     * aims ahead of it so the ball (which keeps the robot's velocity) still goes in. Near zero
+     * effect while the robot is still. Flywheel speed is not changed for range.
+     */
+    public static final boolean SOTM_ENABLED = true;
+    /**
+     * Ball speed along the floor after launch (in/s). The lead is asin(sideways speed / this).
+     * Starting estimate - CALIBRATE: strafe past the goal at a steady speed while shooting;
+     * shots landing on the side the robot is moving toward = too high, raise the lead by
+     * lowering this (or raise SOTM_LEAD_GAIN). Or time the flight on video: distance / time.
+     */
+    public static final double SOTM_BALL_SPEED_IPS = 140.0;
+    /** Multiplier on the lead (1 = physics as above), for quick trimming in Panels. */
+    public static final double SOTM_LEAD_GAIN = 1.0;
+    /** Largest lead (deg) either way. */
+    public static final double SOTM_MAX_LEAD_DEG = 20.0;
+    /** Smoothing time constant (s) of the Pinpoint velocity used for the lead. */
+    public static final double SOTM_VELOCITY_FILTER_SEC = 0.1;
+    /** Pose change faster than this (in/s) is a Pinpoint glitch, not motion: velocity reset. */
+    public static final double SOTM_MAX_VALID_SPEED_IPS = 150.0;
+    /** Keep using the last Limelight goal distance this long (s) after the tag is lost. */
+    public static final double SOTM_DISTANCE_HOLD_SEC = 1.0;
+    /** No compensation closer than this (in): the bearing math blows up near the goal. */
+    public static final double SOTM_MIN_DISTANCE_IN = 12.0;
 }
