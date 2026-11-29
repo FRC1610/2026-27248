@@ -138,7 +138,7 @@ public class MainTeleOp extends LinearOpMode {
             // released.
             boolean shootCancelled = false;
             boolean yPreviouslyPressed = false;
-            boolean start2PreviouslyPressed = false;
+            boolean back2PreviouslyPressed = false;
             boolean dpadRightPreviouslyPressed = false;
             boolean dpadLeftPreviouslyPressed = false;
             LaunchSequence launchSequence = new LaunchSequence(robot.isBallAtUptake());
@@ -474,12 +474,13 @@ public class MainTeleOp extends LinearOpMode {
                 }
                 yPreviouslyPressed = gamepad2.y;
 
-                // Shoot on the move (gamepad2 START): toggles the turret lead / sideways-motion
+                // Shoot on the move (gamepad2 BACK): toggles the turret lead / sideways-motion
                 // tracking. Flips ShootTuning.SOTM_ENABLED, so Panels shows the same state.
-                if (gamepad2.start && !start2PreviouslyPressed) {
+                // (Not START: START + A/B on the Driver Station reassigns the gamepad.)
+                if (gamepad2.back && !back2PreviouslyPressed) {
                     ShootTuning.SOTM_ENABLED = !ShootTuning.SOTM_ENABLED;
                 }
-                start2PreviouslyPressed = gamepad2.start;
+                back2PreviouslyPressed = gamepad2.back;
 
                 // ---- Log (flushed about once a second) ----
                 if (log != null) {
@@ -544,7 +545,7 @@ public class MainTeleOp extends LinearOpMode {
                 telemetry.addData("Target dist (in)", Double.isNaN(targetDistanceIn)
                         ? "no target" : String.format(Locale.US, "%.1f", targetDistanceIn));
                 telemetry.addData("Tracking", turretAiming ? "ON" : "OFF");
-                telemetry.addData("Shoot on move (GP2 START)",
+                telemetry.addData("Shoot on move (GP2 BACK)",
                         ShootTuning.SOTM_ENABLED ? "ON" : "OFF");
                 telemetry.update();
 
