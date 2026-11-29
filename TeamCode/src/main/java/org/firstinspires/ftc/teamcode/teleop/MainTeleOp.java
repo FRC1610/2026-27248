@@ -384,9 +384,14 @@ public class MainTeleOp extends LinearOpMode {
                             // Slow (ShootTuning.UPTAKE_LOAD_PERCENT) so the ball stops at the beam.
                             robot.setUptakeLoadRpm(uptakeLoadRpm);
                             uptakeCmd = uptakeLoadRpm;
-                            intakePower = shootActive ? ShootTuning.SHOOT_INTAKE_POWER
-                                    : driverIntakePower;
-                            uptakeStatus = "LOADING";
+                            // While shooting, a ball that doesn't reach the beam in time gets a
+                            // short intake reverse to free it (LaunchSequence intake jam-clear).
+                            intakePower = !shootActive ? driverIntakePower
+                                    : launchSequence.isIntakeReversing()
+                                    ? ShootTuning.INTAKE_UNJAM_POWER
+                                    : ShootTuning.SHOOT_INTAKE_POWER;
+                            uptakeStatus = launchSequence.isIntakeReversing()
+                                    ? "LOADING (INTAKE UNJAM)" : "LOADING";
                             break;
                         case FEEDING:
                             robot.setUptakeRpm(uptakeTargetRpm);
@@ -545,6 +550,7 @@ public class MainTeleOp extends LinearOpMode {
                 panels.addData("Unjams on this ball", launchSequence.getUnjamsThisBall());
                 panels.addData("Intake nudging", launchSequence.isIntakeNudging() ? 1.0 : 0.0);
                 panels.addData("Intake nudges", launchSequence.getNudges());
+                panels.addData("Intake unjams", launchSequence.getIntakeUnjams());
                 // Shot timing (ShootLog): graph these while tuning.
                 panels.addData("Flywheel underspeed (RPM)",
                         flywheelOn ? flywheelSetpointRpm - flywheelRpm : 0.0);

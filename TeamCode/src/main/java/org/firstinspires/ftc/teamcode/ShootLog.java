@@ -14,7 +14,7 @@ import java.util.Map;
  * <ul>
  *   <li><b>shoot_events_&lt;time&gt;.csv</b>: one row per step - BURST_START/BURST_END (shoot
  *       pressed/released), STATE changes, BEAM_BLOCKED/BEAM_CLEAR, SHOT, READY (flywheel
- *       recovered), NUDGE, UNJAM, PARAM (a Panels value changed). Starts with a PARAMS row
+ *       recovered), NUDGE, UNJAM, INTAKE_UNJAM, PARAM (a Panels value changed). Starts with a PARAMS row
  *       holding every ShootTuning value. Autonomous launches (AutoLauncher) add LAUNCH_START,
  *       SWING_DONE, TURRET, AIMED, WAIT_NEXT_BALL, NEXT_BALL and LAUNCH_END/LAUNCH_ABORT rows
  *       ({@link #note}); each launch is its own burst ({@link #endBurst}).
@@ -223,6 +223,10 @@ public class ShootLog {
         if (seq.didUnjamStartThisLoop()) {
             event(nowSec, "UNJAM", st, "try " + seq.getUnjamsThisBall(), setpointRpm,
                     actualRpm, underspeed, uptakeRpm, intakePower, volts);
+        }
+        if (seq.didIntakeUnjamStartThisLoop()) {
+            event(nowSec, "INTAKE_UNJAM", st, "try " + seq.getIntakeUnjamsThisBall(),
+                    setpointRpm, actualRpm, underspeed, uptakeRpm, intakePower, volts);
         }
 
         // Lowest RPM after the shot, until the flywheel is ready again.

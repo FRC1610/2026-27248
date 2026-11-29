@@ -343,7 +343,8 @@ public class AutoLauncher {
         switch (state) {
             case LOADING:
                 robot.setUptakeLoadRpm(loadRpm);
-                intake = ShootTuning.SHOOT_INTAKE_POWER;
+                intake = sequence.isIntakeReversing() ? ShootTuning.INTAKE_UNJAM_POWER
+                        : ShootTuning.SHOOT_INTAKE_POWER;
                 break;
             case FEEDING:
                 robot.setUptakeRpm(feedRpm);

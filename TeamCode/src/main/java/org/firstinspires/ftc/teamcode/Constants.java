@@ -198,6 +198,27 @@ public final class Constants {
      */
     public static final int UPTAKE_MAX_UNJAMS_PER_BALL = 3;
 
+    // ---- Intake jam-clear (ball stuck before indexBeam1 while shooting; LaunchSequence) ----
+    /** Balls the robot holds when full. While a burst has fewer shots, a ball is expected. */
+    public static final int SHOOT_BALL_CAPACITY = 4;
+    /** false = the intake never reverses on its own while loading during a shoot. */
+    public static final boolean INTAKE_UNJAM_ENABLED = true;
+    /**
+     * Loading with no ball reaching the beam for this long (s) = intake jam. Normal loads take
+     * ~0.23 s (90% within 0.77 s, 2026-11-29); jams sat 2.4-3.9 s at full forward power and
+     * only cleared when the driver released and re-pressed shoot.
+     */
+    public static final double INTAKE_JAM_TIMEOUT_SEC = 1.0;
+    /**
+     * Intake power (negative = reverse) and duration (s) of each jam-clear pulse. 2026-11-29:
+     * -1.0 for 0.25 s freed 2 of 5 jams but pushed the ball back out of the intake twice;
+     * -0.4 for 0.15 s freed 4 of 4 (ball at the beam 0.37-0.48 s later), none ejected.
+     */
+    public static final double INTAKE_UNJAM_POWER = -0.4;
+    public static final double INTAKE_UNJAM_REVERSE_SEC = 0.15;
+    /** Jam-clear pulses per ball; after that loading just keeps running forward. */
+    public static final int MAX_INTAKE_UNJAMS_PER_BALL = 3;
+
     // ---- Autonomous launch (AutoLauncher) ----
     /**
      * Out of balls: if the launch sequence has been loading (intake + uptake running) this long

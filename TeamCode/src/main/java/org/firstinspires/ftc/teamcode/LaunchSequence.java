@@ -36,6 +36,12 @@ package org.firstinspires.ftc.teamcode;
  *       STUCK_PUSH_POWER until the shot. If no shot within STUCK_PUSH_MAX_SEC it reverses and
  *       pushes again, up to MAX_UNJAMS_PER_BALL times, then stops ({@link State#STUCK}) until
  *       shoot is released.
+ *   <li><b>Intake jam (ball not reaching the beam):</b> while shooting and LOADING with fewer
+ *       than Constants.SHOOT_BALL_CAPACITY shots this burst (so a ball should still be in the
+ *       robot), if no ball reaches the beam within INTAKE_JAM_TIMEOUT_SEC the intake runs at
+ *       INTAKE_UNJAM_POWER (reverse) for INTAKE_UNJAM_REVERSE_SEC, then forward again
+ *       ({@link #isIntakeReversing()}), up to MAX_INTAKE_UNJAMS_PER_BALL times per ball. After
+ *       that it keeps loading forward.
  * </ul>
  */
 public class LaunchSequence {
@@ -87,7 +93,16 @@ public class LaunchSequence {
     /** REVERSING is a pre-stage (running start for a ball already past the beam), not an unjam. */
     private boolean prestaging = false;
     private int prestages = 0;
+    /** Shots since shoot (re)started; limits the intake jam-clear to balls still expected. */
+    private int burstShots = 0;
+    // Intake jam-clear (ball stuck before the beam while loading during a shoot).
+    private double loadWaitSec = 0;
+    private boolean intakeReversing = false;
+    private double intakeReverseSec = 0;
+    private int intakeUnjamsThisBall = 0;
+    private int intakeUnjams = 0;
     // One-loop events, for logging.
+    private boolean intakeUnjamThisLoop = false;
     private boolean prestageThisLoop = false;
     private boolean shotThisLoop = false;
     private boolean ballPassedThisLoop = false;
@@ -114,9 +129,47 @@ public class LaunchSequence {
         prestageThisLoop = false;
         ballPassedThisLoop = false;
         unjamThisLoop = false;
+        intakeUnjamThisLoop = false;
         State next = step(beamBlocked, shootActive, intakeForward, setpointRpm, actualRpm, dtSec);
         updateNudge(beamBlocked, dtSec);
+        updateIntakeUnjam(beamBlocked, shootActive, dtSec);
         return next;
+    }
+
+    /**
+     * Intake jam-clear: while shooting and LOADING with no ball at the beam or in the uptake, a
+     * ball that should still be in the robot (fewer than SHOOT_BALL_CAPACITY shots this burst)
+     * but hasn't reached the beam within INTAKE_JAM_TIMEOUT_SEC gets a short intake reverse.
+     */
+    private void updateIntakeUnjam(boolean beamBlocked, boolean shootActive, double dtSec) {
+        boolean waitingForBall = shootActive && state == State.LOADING && !beamBlocked
+                && !ballPending;
+        if (!waitingForBall) {
+            loadWaitSec = 0;
+            intakeReversing = false;
+            // A ball arrived (or shoot stopped): the next wait starts with fresh retries.
+            if (beamBlocked || ballPending || !shootActive) intakeUnjamsThisBall = 0;
+            return;
+        }
+        if (intakeReversing) {
+            intakeReverseSec += dtSec;
+            if (intakeReverseSec >= ShootTuning.INTAKE_UNJAM_REVERSE_SEC) {
+                intakeReversing = false;
+                loadWaitSec = 0; // give the forward intake a full timeout again
+            }
+            return;
+        }
+        loadWaitSec += dtSec;
+        if (ShootTuning.INTAKE_UNJAM_ENABLED
+                && burstShots < Constants.SHOOT_BALL_CAPACITY
+                && intakeUnjamsThisBall < ShootTuning.MAX_INTAKE_UNJAMS_PER_BALL
+                && loadWaitSec > ShootTuning.INTAKE_JAM_TIMEOUT_SEC) {
+            intakeReversing = true;
+            intakeReverseSec = 0;
+            intakeUnjamsThisBall++;
+            intakeUnjams++;
+            intakeUnjamThisLoop = true;
+        }
     }
 
     /**
@@ -161,6 +214,7 @@ public class LaunchSequence {
             if (shotArmed && drop > ShootTuning.SHOT_DROP_RPM) {
                 shotThisLoop = true;
                 shots++;
+                burstShots++;
                 shotArmed = false;
                 flywheelReady = false;
                 ballPending = false;
@@ -193,6 +247,7 @@ public class LaunchSequence {
         }
         boolean shootStarted = shootActive && !wasShootActive;
         wasShootActive = shootActive;
+        if (shootStarted) burstShots = 0;
 
         if (!shootActive) {
             // Releasing shoot after giving up: start fresh next time.
@@ -286,7 +341,30 @@ public class LaunchSequence {
         ballPending = false;
         unjamsThisBall = 0;
         prestaging = false;
+        intakeReversing = false;
+        loadWaitSec = 0;
+        intakeUnjamsThisBall = 0;
         if (state != State.IDLE && state != State.HOLDING) state = State.IDLE;
+    }
+
+    /** True while the intake should run at INTAKE_UNJAM_POWER (reverse) to free a jammed ball. */
+    public boolean isIntakeReversing() {
+        return intakeReversing;
+    }
+
+    /** Total intake jam-clear reverses this OpMode. */
+    public int getIntakeUnjams() {
+        return intakeUnjams;
+    }
+
+    /** Intake jam-clear reverses while waiting for the current ball. */
+    public int getIntakeUnjamsThisBall() {
+        return intakeUnjamsThisBall;
+    }
+
+    /** An intake jam-clear reverse started in the last {@link #update}. */
+    public boolean didIntakeUnjamStartThisLoop() {
+        return intakeUnjamThisLoop;
     }
 
     public State getState() {

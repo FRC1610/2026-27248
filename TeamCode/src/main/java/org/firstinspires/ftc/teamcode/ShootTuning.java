@@ -78,6 +78,15 @@ public final class ShootTuning {
     public static double STUCK_PUSH_MAX_SEC = Constants.UPTAKE_STUCK_PUSH_MAX_SEC;
     public static int MAX_UNJAMS_PER_BALL = Constants.UPTAKE_MAX_UNJAMS_PER_BALL;
 
+    // ---- Intake jam-clear (ball stuck before the beam while loading during a shoot) ----
+    public static boolean INTAKE_UNJAM_ENABLED = Constants.INTAKE_UNJAM_ENABLED;
+    /** Loading this long (s) with no ball at the beam = intake jam. */
+    public static double INTAKE_JAM_TIMEOUT_SEC = Constants.INTAKE_JAM_TIMEOUT_SEC;
+    /** Intake power during a jam-clear pulse (negative = reverse). */
+    public static double INTAKE_UNJAM_POWER = Constants.INTAKE_UNJAM_POWER;
+    public static double INTAKE_UNJAM_REVERSE_SEC = Constants.INTAKE_UNJAM_REVERSE_SEC;
+    public static int MAX_INTAKE_UNJAMS_PER_BALL = Constants.MAX_INTAKE_UNJAMS_PER_BALL;
+
     /** Current values, in a fixed order (for logs and change detection). */
     public static Map<String, Double> values() {
         Map<String, Double> m = new LinkedHashMap<>();
@@ -108,6 +117,11 @@ public final class ShootTuning {
         m.put("STUCK_PUSH_POWER", STUCK_PUSH_POWER);
         m.put("STUCK_PUSH_MAX_SEC", STUCK_PUSH_MAX_SEC);
         m.put("MAX_UNJAMS_PER_BALL", (double) MAX_UNJAMS_PER_BALL);
+        m.put("INTAKE_UNJAM_ENABLED", INTAKE_UNJAM_ENABLED ? 1.0 : 0.0);
+        m.put("INTAKE_JAM_TIMEOUT_SEC", INTAKE_JAM_TIMEOUT_SEC);
+        m.put("INTAKE_UNJAM_POWER", INTAKE_UNJAM_POWER);
+        m.put("INTAKE_UNJAM_REVERSE_SEC", INTAKE_UNJAM_REVERSE_SEC);
+        m.put("MAX_INTAKE_UNJAMS_PER_BALL", (double) MAX_INTAKE_UNJAMS_PER_BALL);
         return m;
     }
 
@@ -141,6 +155,11 @@ public final class ShootTuning {
         m.put("STUCK_PUSH_POWER", Constants.UPTAKE_STUCK_PUSH_POWER);
         m.put("STUCK_PUSH_MAX_SEC", Constants.UPTAKE_STUCK_PUSH_MAX_SEC);
         m.put("MAX_UNJAMS_PER_BALL", (double) Constants.UPTAKE_MAX_UNJAMS_PER_BALL);
+        m.put("INTAKE_UNJAM_ENABLED", Constants.INTAKE_UNJAM_ENABLED ? 1.0 : 0.0);
+        m.put("INTAKE_JAM_TIMEOUT_SEC", Constants.INTAKE_JAM_TIMEOUT_SEC);
+        m.put("INTAKE_UNJAM_POWER", Constants.INTAKE_UNJAM_POWER);
+        m.put("INTAKE_UNJAM_REVERSE_SEC", Constants.INTAKE_UNJAM_REVERSE_SEC);
+        m.put("MAX_INTAKE_UNJAMS_PER_BALL", (double) Constants.MAX_INTAKE_UNJAMS_PER_BALL);
         return m;
     }
 
