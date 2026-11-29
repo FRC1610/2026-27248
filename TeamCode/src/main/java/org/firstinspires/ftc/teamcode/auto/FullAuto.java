@@ -48,16 +48,16 @@ import java.util.function.BooleanSupplier;
  * the same LaunchSequence as Main 2026; ends early if the robot runs out of balls):
  * <ol>
  *   <li>Launch 1, turret FORWARD: the preloaded balls, before moving.
- *   <li>primaryStarttoFlower1Staging, wedge down; flower1StagingtoFlower1Intake with the intake
- *       on; flower1IntaketoFlower1Staging, wedge up, intake off.
- *   <li>flower1StagingtoFlower2: the robot ends up backwards, so the turret is pre-turned to
+ *   <li>primaryStarttoFlower1Staging, wedge down; primaryFlower1StagingtoFlower1Intake with the intake
+ *       on; primaryFlower1IntaketoFlower1Staging, wedge up, intake off.
+ *   <li>primaryFlower1StagingtoFlower2: the robot ends up backwards, so the turret is pre-turned to
  *       REVERSE while driving; then launch 2, turret REVERSE.
- *   <li>flower2toFlower2Staging, wedge down, flower2StagingtoFlower2Intake; launch 3, turret
+ *   <li>primaryFlower2toFlower2Staging, wedge down, primaryFlower2StagingtoFlower2Intake; launch 3, turret
  *       REVERSE (flywheel off after).
- *   <li>flower2IntaketoParkRight (park).
+ *   <li>primaryFlower2IntaketoParkRight (park).
  * </ol>
  * At AUTO_END_SEC a failsafe abandons the routine (stopping any launch) and drives to the park
- * pose (flower2IntaketoParkRight's end). Poses: auto-paths/Primary-Auto-Path.pp.json.
+ * pose (primaryFlower2IntaketoParkRight's end). Poses: auto-paths/Primary-Auto-Path.pp.json.
  *
  * <p><b>Possession guard (max 4 balls):</b> each launch only counts as finished-empty once the
  * beam has seen no further ball after the 4th shot (AutoLauncher, AUTO_EMPTY_CONFIRM_SEC; extra
@@ -155,13 +155,13 @@ public class FullAuto extends LinearOpMode {
 
     private Pose start;
     private Pose primaryStarttoFlower1Staging;
-    private Pose flower1StagingtoFlower1IntakeStart, flower1StagingtoFlower1Intake;
-    private Pose flower1IntaketoFlower1StagingStart, flower1IntaketoFlower1Staging;
-    private Pose flower1StagingtoFlower2Start, flower1StagingtoFlower2,
-            flower1StagingtoFlower2Control1;
-    private Pose flower2toFlower2StagingStart, flower2toFlower2Staging;
-    private Pose flower2StagingtoFlower2IntakeStart, flower2StagingtoFlower2Intake;
-    private Pose flower2IntaketoParkRightStart, flower2IntaketoParkRight;
+    private Pose primaryFlower1StagingtoFlower1IntakeStart, primaryFlower1StagingtoFlower1Intake;
+    private Pose primaryFlower1IntaketoFlower1StagingStart, primaryFlower1IntaketoFlower1Staging;
+    private Pose primaryFlower1StagingtoFlower2Start, primaryFlower1StagingtoFlower2,
+            primaryFlower1StagingtoFlower2Control1;
+    private Pose primaryFlower2toFlower2StagingStart, primaryFlower2toFlower2Staging;
+    private Pose primaryFlower2StagingtoFlower2IntakeStart, primaryFlower2StagingtoFlower2Intake;
+    private Pose primaryFlower2IntaketoParkRightStart, primaryFlower2IntaketoParkRight;
 
     /**
      * Which routine runs, from the alliance and start-position switches:
@@ -233,12 +233,12 @@ public class FullAuto extends LinearOpMode {
 
                 // flower 1 staging -> intake with the intake running (only if confirmed empty)
                 collectIntake(),
-                follow(follower, flower1StagingtoFlower1Intake()),
+                follow(follower, primaryFlower1StagingtoFlower1Intake()),
 
                 waitMs(1_500),
 
                 // back to flower 1 staging: wedge back up and intake off
-                follow(follower, flower1IntaketoFlower1Staging()),
+                follow(follower, primaryFlower1IntaketoFlower1Staging()),
                 wedge(true),
                 instant(() -> intakeOn = false),
 
@@ -248,26 +248,26 @@ public class FullAuto extends LinearOpMode {
                     flywheelSetpointRpm = FAR_FLYWHEEL_RPM;
                     turretHoldPosition = TurretDirection.REVERSE.servoPosition();
                 }),
-                follow(follower, flower1StagingtoFlower2()),
-                waitForArrival(flower1StagingtoFlower2, 4.0, 3.0),
+                follow(follower, primaryFlower1StagingtoFlower2()),
+                waitForArrival(primaryFlower1StagingtoFlower2, 4.0, 3.0),
                 launch(SHOTS, TurretDirection.REVERSE),
 
                 // flower 2 -> flower 2 staging: wait until actually there before dropping the
                 // wedge / intaking (only if launch 2 confirmed the robot empty)
-                follow(follower, flower2toFlower2Staging()),
-                waitForArrival(flower2toFlower2Staging, 1.5, 2.0),
+                follow(follower, primaryFlower2toFlower2Staging()),
+                waitForArrival(primaryFlower2toFlower2Staging, 1.5, 2.0),
                 collectWedgeDown(),
                 //instant(() -> intakeOn = true),
-                follow(follower, flower2StagingtoFlower2Intake()),
+                follow(follower, primaryFlower2StagingtoFlower2Intake()),
                 launch(SHOTS, TurretDirection.REVERSE, true), // last launch: flywheel off after
 
                 // park right
                 wedge(true),
                 instant(() -> intakeOn = false),
                 instant(() -> routineAtPath7 = true),
-                follow(follower, flower2IntaketoParkRight()),
+                follow(follower, primaryFlower2IntaketoParkRight()),
                 instant(() -> turretHoldPosition = Constants.TURRET_HOLD_POSITION),
-                waitForArrival(flower2IntaketoParkRight, 1.5, 2.0)
+                waitForArrival(primaryFlower2IntaketoParkRight, 1.5, 2.0)
 
 
 //                waitMs(INTAKE_DWELL_MS),
@@ -501,8 +501,8 @@ public class FullAuto extends LinearOpMode {
                     intakeOn = false;
                     robot.setFlowerWedgePosition(Constants.FLOWER_WEDGE_UP);
                     Pose here = follower.pose();
-                    schedule(follow(follower, Paths.line(here, flower2IntaketoParkRight)
-                            .linear(here, flower2IntaketoParkRight)));
+                    schedule(follow(follower, Paths.line(here, primaryFlower2IntaketoParkRight)
+                            .linear(here, primaryFlower2IntaketoParkRight)));
                 }
 
                 follower.update();
@@ -559,7 +559,7 @@ public class FullAuto extends LinearOpMode {
                         ? (waitingForTarget ? "secondary: never saw a target (no launch)"
                         : "secondary: launched or stopped (no driving)")
                         : failsafeTriggered ? "failsafe (drove to park right)"
-                        : routineAtPath7 ? "park path (routine reached flower2IntaketoParkRight)"
+                        : routineAtPath7 ? "park path (routine reached primaryFlower2IntaketoParkRight)"
                         : "stopped mid-routine (driver stop or 30 s timer)";
                 double pedroHeading = Double.NaN;
                 String where = "";
@@ -658,19 +658,19 @@ public class FullAuto extends LinearOpMode {
     private void buildPoses(boolean red) {
         start = pose(83.2372, 132.6357, -90, red);
         primaryStarttoFlower1Staging = pose(117.8534, 94.2833, 0, red);
-        flower1StagingtoFlower1IntakeStart = pose(117.8534, 94.2833, 0, red);
-        flower1StagingtoFlower1Intake = pose(127.67, 94.3124, 0, red);
-        flower1IntaketoFlower1StagingStart = pose(127.67, 94.3124, 0, red);
-        flower1IntaketoFlower1Staging = pose(118.1094, 94.3457, 0, red);
-        flower1StagingtoFlower2Start = pose(118.1094, 94.3457, 0, red);
-        flower1StagingtoFlower2 = pose(94.4, 13.68, -90, red);
-        flower1StagingtoFlower2Control1 = pose(137.629, 63.8705, 0, red);
-        flower2toFlower2StagingStart = pose(94.4, 13.68, -90, red);
-        flower2toFlower2Staging = pose(94.4163, 24.375, -90, red);
-        flower2StagingtoFlower2IntakeStart = pose(94.4163, 24.375, -90, red);
-        flower2StagingtoFlower2Intake = pose(94.4523, 12.9919, -90, red);
-        flower2IntaketoParkRightStart = pose(94.4523, 12.9919, -90, red);
-        flower2IntaketoParkRight = pose(132.924, 21.2809, 180, red);
+        primaryFlower1StagingtoFlower1IntakeStart = pose(117.8534, 94.2833, 0, red);
+        primaryFlower1StagingtoFlower1Intake = pose(127.67, 94.3124, 0, red);
+        primaryFlower1IntaketoFlower1StagingStart = pose(127.67, 94.3124, 0, red);
+        primaryFlower1IntaketoFlower1Staging = pose(118.1094, 94.3457, 0, red);
+        primaryFlower1StagingtoFlower2Start = pose(118.1094, 94.3457, 0, red);
+        primaryFlower1StagingtoFlower2 = pose(94.4, 13.68, -90, red);
+        primaryFlower1StagingtoFlower2Control1 = pose(124.352, 72.3508, 0, red);
+        primaryFlower2toFlower2StagingStart = pose(94.4, 13.68, -90, red);
+        primaryFlower2toFlower2Staging = pose(94.4163, 24.375, -90, red);
+        primaryFlower2StagingtoFlower2IntakeStart = pose(94.4163, 24.375, -90, red);
+        primaryFlower2StagingtoFlower2Intake = pose(94.4523, 12.9919, -90, red);
+        primaryFlower2IntaketoParkRightStart = pose(94.4523, 12.9919, -90, red);
+        primaryFlower2IntaketoParkRight = pose(132.924, 21.2809, 180, red);
     }
 
     public Path primaryStarttoFlower1Staging() {
@@ -678,34 +678,34 @@ public class FullAuto extends LinearOpMode {
                 .linear(start, primaryStarttoFlower1Staging);
     }
 
-    public Path flower1StagingtoFlower1Intake() {
-        return Paths.line(flower1StagingtoFlower1IntakeStart, flower1StagingtoFlower1Intake)
-                .linear(flower1StagingtoFlower1IntakeStart, flower1StagingtoFlower1Intake);
+    public Path primaryFlower1StagingtoFlower1Intake() {
+        return Paths.line(primaryFlower1StagingtoFlower1IntakeStart, primaryFlower1StagingtoFlower1Intake)
+                .linear(primaryFlower1StagingtoFlower1IntakeStart, primaryFlower1StagingtoFlower1Intake);
     }
 
-    public Path flower1IntaketoFlower1Staging() {
-        return Paths.line(flower1IntaketoFlower1StagingStart, flower1IntaketoFlower1Staging)
-                .linear(flower1IntaketoFlower1StagingStart, flower1IntaketoFlower1Staging);
+    public Path primaryFlower1IntaketoFlower1Staging() {
+        return Paths.line(primaryFlower1IntaketoFlower1StagingStart, primaryFlower1IntaketoFlower1Staging)
+                .linear(primaryFlower1IntaketoFlower1StagingStart, primaryFlower1IntaketoFlower1Staging);
     }
 
-    public Path flower1StagingtoFlower2() {
-        return Paths.curve(flower1StagingtoFlower2Start, flower1StagingtoFlower2Control1,
-                        flower1StagingtoFlower2)
-                .linear(flower1StagingtoFlower2Start, flower1StagingtoFlower2);
+    public Path primaryFlower1StagingtoFlower2() {
+        return Paths.curve(primaryFlower1StagingtoFlower2Start, primaryFlower1StagingtoFlower2Control1,
+                        primaryFlower1StagingtoFlower2)
+                .linear(primaryFlower1StagingtoFlower2Start, primaryFlower1StagingtoFlower2);
     }
 
-    public Path flower2toFlower2Staging() {
-        return Paths.line(flower2toFlower2StagingStart, flower2toFlower2Staging)
-                .linear(flower2toFlower2StagingStart, flower2toFlower2Staging);
+    public Path primaryFlower2toFlower2Staging() {
+        return Paths.line(primaryFlower2toFlower2StagingStart, primaryFlower2toFlower2Staging)
+                .linear(primaryFlower2toFlower2StagingStart, primaryFlower2toFlower2Staging);
     }
 
-    public Path flower2StagingtoFlower2Intake() {
-        return Paths.line(flower2StagingtoFlower2IntakeStart, flower2StagingtoFlower2Intake)
-                .linear(flower2StagingtoFlower2IntakeStart, flower2StagingtoFlower2Intake);
+    public Path primaryFlower2StagingtoFlower2Intake() {
+        return Paths.line(primaryFlower2StagingtoFlower2IntakeStart, primaryFlower2StagingtoFlower2Intake)
+                .linear(primaryFlower2StagingtoFlower2IntakeStart, primaryFlower2StagingtoFlower2Intake);
     }
 
-    public Path flower2IntaketoParkRight() {
-        return Paths.line(flower2IntaketoParkRightStart, flower2IntaketoParkRight)
-                .linear(flower2IntaketoParkRightStart, flower2IntaketoParkRight);
+    public Path primaryFlower2IntaketoParkRight() {
+        return Paths.line(primaryFlower2IntaketoParkRightStart, primaryFlower2IntaketoParkRight)
+                .linear(primaryFlower2IntaketoParkRightStart, primaryFlower2IntaketoParkRight);
     }
 }
