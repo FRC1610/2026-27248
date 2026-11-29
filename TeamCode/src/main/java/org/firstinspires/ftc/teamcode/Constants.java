@@ -271,8 +271,11 @@ public final class Constants {
     public static final double AUTO_HANDOFF_MAX_AGE_SEC = 120.0;
 
     // ---- Start position toggle (startPositionToggle digital input) ----
-    /** startPositionToggle reading (getState()) that means the Audience start: true (HIGH). */
-    public static final boolean START_POSITION_AUDIENCE_STATE = true;
+    /**
+     * startPositionToggle reading (getState()) that means the Audience start: false (LOW);
+     * HIGH = Scoring. (Reversed 2026-11-28; was HIGH = Audience.)
+     */
+    public static final boolean START_POSITION_AUDIENCE_STATE = false;
 
     // ---- Driver controls ----
     public static final double TRIGGER_DEADBAND = 0.05;

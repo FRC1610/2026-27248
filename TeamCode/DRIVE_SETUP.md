@@ -74,7 +74,7 @@ Configure these exact hardware names on the Robot Controller:
 | `rightFront`, `rightBack` | Drive motors, reversed direction |
 | `pinpoint` | goBILDA Pinpoint odometry computer |
 | `allianceToggle` | Digital input (Expansion Hub digital 0); low = red, high = blue |
-| `startPositionToggle` | Digital input (Expansion Hub digital 1); high = Audience, low = Scoring (`START_POSITION_AUDIENCE_STATE`). Shown on telemetry only for now |
+| `startPositionToggle` | Digital input (Expansion Hub digital 1); low = Audience, high = Scoring (`START_POSITION_AUDIENCE_STATE`). Selects the Full Auto mode (PRIMARY / SECONDARY), the auto Limelight side pipelines and the SECONDARY 180° heading offset |
 | `limelight` | Limelight 3A (Ethernet Device after a robot configuration scan) |
 
 All drive motors use `RUN_USING_ENCODER` and brake at zero power.
