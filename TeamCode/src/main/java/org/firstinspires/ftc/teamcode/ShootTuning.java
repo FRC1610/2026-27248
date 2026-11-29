@@ -50,6 +50,8 @@ public final class ShootTuning {
     public static double SHOT_REARM_RPM = Constants.SHOT_REARM_RPM;
     /** Feed the next ball once the flywheel is back within this below its setpoint (RPM). */
     public static double SHOOT_READY_TOLERANCE_RPM = Constants.SHOOT_READY_TOLERANCE_RPM;
+    /** First ball after the flywheel starts: feed only within this below setpoint (RPM). */
+    public static double FIRST_SHOT_READY_TOLERANCE_RPM = Constants.SHOOT_FIRST_READY_TOLERANCE_RPM;
     /** Extra wait (s) after the flywheel is ready before feeding. 0 = feed immediately. */
     public static double FEED_DELAY_AFTER_READY_SEC = 0.0;
     /**
@@ -92,6 +94,7 @@ public final class ShootTuning {
         m.put("SHOT_DROP_RPM", SHOT_DROP_RPM);
         m.put("SHOT_REARM_RPM", SHOT_REARM_RPM);
         m.put("SHOOT_READY_TOLERANCE_RPM", SHOOT_READY_TOLERANCE_RPM);
+        m.put("FIRST_SHOT_READY_TOLERANCE_RPM", FIRST_SHOT_READY_TOLERANCE_RPM);
         m.put("FEED_DELAY_AFTER_READY_SEC", FEED_DELAY_AFTER_READY_SEC);
         m.put("LOAD_DELAY_AFTER_SHOT_SEC", LOAD_DELAY_AFTER_SHOT_SEC);
         m.put("PRESTAGE_PENDING_BALL", PRESTAGE_PENDING_BALL ? 1.0 : 0.0);
@@ -124,6 +127,7 @@ public final class ShootTuning {
         m.put("SHOT_DROP_RPM", Constants.SHOT_DROP_RPM);
         m.put("SHOT_REARM_RPM", Constants.SHOT_REARM_RPM);
         m.put("SHOOT_READY_TOLERANCE_RPM", Constants.SHOOT_READY_TOLERANCE_RPM);
+        m.put("FIRST_SHOT_READY_TOLERANCE_RPM", Constants.SHOOT_FIRST_READY_TOLERANCE_RPM);
         m.put("FEED_DELAY_AFTER_READY_SEC", 0.0);
         m.put("LOAD_DELAY_AFTER_SHOT_SEC", 0.0);
         m.put("PRESTAGE_PENDING_BALL", Constants.SHOOT_PRESTAGE_PENDING_BALL ? 1.0 : 0.0);

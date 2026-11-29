@@ -66,6 +66,8 @@ public class LaunchSequence {
     private boolean ballPending = false;
     private boolean shotArmed = false;
     private boolean flywheelReady = false;
+    /** A shot has happened since the flywheel was turned on (feed-early tolerance applies). */
+    private boolean recoveringFromShot = false;
     private double readyHeldSec = 0;
     private double sinceShotSec = Double.POSITIVE_INFINITY;
     private double feedSec = 0;
@@ -156,12 +158,20 @@ public class LaunchSequence {
             } else if (!shotArmed && underspeed < ShootTuning.SHOT_REARM_RPM) {
                 shotArmed = true;
             }
-            if (shotArmed && underspeed <= ShootTuning.SHOOT_READY_TOLERANCE_RPM) {
+            if (shotThisLoop) recoveringFromShot = true;
+            // Feeding early (within SHOOT_READY_TOLERANCE_RPM) only works while recovering from
+            // a shot: the flywheel finishes recovering while the ball travels. On a spin-up from
+            // rest it is still well short when the ball arrives, so the first ball waits until
+            // the flywheel is within FIRST_SHOT_READY_TOLERANCE_RPM.
+            double readyTolerance = recoveringFromShot ? ShootTuning.SHOOT_READY_TOLERANCE_RPM
+                    : ShootTuning.FIRST_SHOT_READY_TOLERANCE_RPM;
+            if (shotArmed && underspeed <= readyTolerance) {
                 flywheelReady = true; // latched until the next shot (ignores speed-reading noise)
             }
         } else {
             shotArmed = false;
             flywheelReady = false;
+            recoveringFromShot = false; // flywheel off: the next shot starts from a spin-up
         }
         readyHeldSec = flywheelReady ? readyHeldSec + dtSec : 0;
         if (shotThisLoop) {

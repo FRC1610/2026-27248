@@ -132,6 +132,13 @@ public final class Constants {
      * -57/+71 of setpoint. Check contact_underspeed_rpm in shots_*.csv.
      */
     public static final double SHOOT_READY_TOLERANCE_RPM = 150.0;
+    /**
+     * The first ball after the flywheel starts (no shot yet, e.g. a spin-up from rest) is fed
+     * only once the flywheel is within this far below its setpoint (RPM). Feeding at
+     * SHOOT_READY_TOLERANCE_RPM during a spin-up hit at 2443 RPM (57 under) on 2026-11-28: the
+     * flywheel was still accelerating, not recovering.
+     */
+    public static final double SHOOT_FIRST_READY_TOLERANCE_RPM = 50.0;
     /** Intake power while the shoot sequence loads the next ball. */
     public static final double SHOOT_INTAKE_POWER = 1.0;
     /**
