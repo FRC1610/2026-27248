@@ -66,6 +66,8 @@ public class AutoLauncher {
     private LaunchSequence sequence;
     private TurretTracker tracker;
     private TurretDirection direction = TurretDirection.FORWARD;
+    /** Limelight pipeline for this launch; -1 = the alliance's all-tags pipeline. */
+    private int pipeline = -1;
     private Result result = Result.NOT_STARTED;
     private int maxShots;
     private double flywheelRpm;
@@ -110,6 +112,17 @@ public class AutoLauncher {
      */
     public void start(int maxShots, double flywheelRpm, double timeoutSec,
                       TurretDirection direction) {
+        start(maxShots, flywheelRpm, timeoutSec, direction, -1);
+    }
+
+    /**
+     * Starts a launch aiming with a given Limelight pipeline (e.g. a side pipeline with only the
+     * target cell's tags, RobotHardware.sidePipeline); -1 = the alliance's all-tags pipeline.
+     */
+    public void start(int maxShots, double flywheelRpm, double timeoutSec,
+                      TurretDirection direction, int pipeline) {
+        this.pipeline = pipeline;
+        selectPipeline(); // switch now, so the Limelight is ready by the end of the swing
         this.maxShots = maxShots;
         this.flywheelRpm = flywheelRpm;
         this.timeoutSec = timeoutSec;
@@ -160,9 +173,11 @@ public class AutoLauncher {
         if (!startLogged) {
             startLogged = true;
             note(nowSec, "LAUNCH_START", String.format(Locale.US,
-                    "launch=%d;direction=%s;max_shots=%d;rpm=%.0f;timeout_s=%.1f;swing_s=%.2f;"
-                            + "ball_at_beam=%b;aim_timeout_s=%.1f;no_ball_timeout_s=%.1f",
-                    launchCount, direction, maxShots, flywheelRpm, timeoutSec, swingSec,
+                    "launch=%d;direction=%s;pipeline=%d;max_shots=%d;rpm=%.0f;timeout_s=%.1f;"
+                            + "swing_s=%.2f;ball_at_beam=%b;aim_timeout_s=%.1f;"
+                            + "no_ball_timeout_s=%.1f",
+                    launchCount, direction, pipeline, maxShots, flywheelRpm, timeoutSec,
+                    swingSec,
                     robot.isBallAtUptake(), Constants.AUTO_AIM_TIMEOUT_SEC,
                     Constants.AUTO_NO_BALL_TIMEOUT_SEC));
         }
@@ -172,7 +187,7 @@ public class AutoLauncher {
         if (!swingDone) {
             robot.setTurretPosition(direction.servoPosition());
         } else {
-            robot.selectAllianceLimelightPipeline();
+            selectPipeline();
             robot.refreshLimelightResult();
             LLResult vision = robot.getLatestLimelightResult();
             if (!TurretTracker.isLimelightReceiving(vision)) {
@@ -269,6 +284,20 @@ public class AutoLauncher {
             if (shootLog != null) shootLog.endBurst(nowSec, flywheelRpm, actualRpm);
         }
         return result;
+    }
+
+    /** Switches the Limelight to this launch's pipeline (or the alliance default). */
+    private void selectPipeline() {
+        if (pipeline >= 0) {
+            robot.selectLimelightPipeline(pipeline);
+        } else {
+            robot.selectAllianceLimelightPipeline();
+        }
+    }
+
+    /** Limelight pipeline of the current/last launch (-1 = alliance all-tags). */
+    public int getPipeline() {
+        return pipeline;
     }
 
     private void note(double nowSec, String name, String detail) {

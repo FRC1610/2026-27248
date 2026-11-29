@@ -57,6 +57,11 @@ public class RobotHardware {
     private long lastVoltageNanos = 0;
     private long lastPidfNanos = 0;
     private int lastHeadingWriteTries = 0;
+    private String lastPinpointReadError = "";
+    private String pinpointBusSpeed = "?";
+    /** Last commanded servo positions (NaN until commanded); see getFlowerWedgePosition. */
+    private double lastWedgeCommand = Double.NaN;
+    private double lastTurretCommand = Double.NaN;
     private DigitalChannel allianceToggle;
     private DigitalChannel startPositionToggle;
     private DigitalChannel indexBeam1;
@@ -139,6 +144,7 @@ public class RobotHardware {
         lights.showAlliance(isRedAlliance());
 
         pinpoint = hardwareMap.get(GoBildaPinpointDriver.class, "pinpoint");
+        configurePinpointBusSpeed();
         pinpoint.setOffsets(Constants.FORWARD_POD_Y, Constants.STRAFE_POD_X, DistanceUnit.INCH);
         pinpoint.setEncoderResolution(GoBildaPinpointDriver.GoBildaOdometryPods.goBILDA_4_BAR_POD);
         pinpoint.setEncoderDirections(GoBildaPinpointDriver.EncoderDirection.FORWARD,
@@ -162,15 +168,45 @@ public class RobotHardware {
         refreshLimelightResult();
     }
 
-    /** Pipeline switching is asynchronous; the result reports the actual pipeline. */
+    /**
+     * TeleOp default: the alliance's all-tags pipeline (8 red / 9 blue). Pipeline switching is
+     * asynchronous; the result reports the actual pipeline.
+     */
     public void selectAllianceLimelightPipeline() {
-        int pipeline = isRedAlliance()
-                ? Constants.RED_VISION_PIPELINE : Constants.BLUE_VISION_PIPELINE;
-        if (pipeline != selectedVisionPipeline) {
+        selectLimelightPipeline(isRedAlliance()
+                ? Constants.RED_VISION_PIPELINE : Constants.BLUE_VISION_PIPELINE);
+    }
+
+    /** Switches to a pipeline slot (only sends the switch when it changes). */
+    public void selectLimelightPipeline(int pipeline) {
+        if (pipeline != selectedVisionPipeline && limelight != null) {
             limelight.pipelineSwitch(pipeline);
             selectedVisionPipeline = pipeline;
             latestLimelightResult = null;
         }
+    }
+
+    /**
+     * Pipeline with only one side's tags (limelight-pipelines/README.md): 0 Red Scoring,
+     * 1 Red Audience, 2 Blue Audience, 3 Blue Scoring.
+     */
+    public static int sidePipeline(boolean redAlliance, boolean audienceSide) {
+        if (redAlliance) {
+            return audienceSide ? Constants.PIPELINE_RED_AUDIENCE_SIDE
+                    : Constants.PIPELINE_RED_SCORING_SIDE;
+        }
+        return audienceSide ? Constants.PIPELINE_BLUE_AUDIENCE_SIDE
+                : Constants.PIPELINE_BLUE_SCORING_SIDE;
+    }
+
+    /** Side pipeline for the current alliance and start-position switches. */
+    public int getStartSidePipeline() {
+        return sidePipeline(isRedAlliance(), isAudienceStart());
+    }
+
+    /** Side pipeline for the current alliance, opposite side from the start switch. */
+    public int getOppositeSidePipeline() {
+        return sidePipeline(isRedAlliance(), !isAudienceStart());
     }
 
     /** Cache one result per control loop for telemetry and future vision consumers. */
@@ -315,6 +351,7 @@ public class RobotHardware {
         flowerWedgeRight.setPosition(p);
         flowerWedgeLeft.setPwmEnable();
         flowerWedgeRight.setPwmEnable();
+        lastWedgeCommand = p;
     }
 
     /** Moves the flower wedge to its UP or DOWN preset. */
@@ -328,12 +365,18 @@ public class RobotHardware {
      */
     public boolean isFlowerWedgeUp() {
         double p = getFlowerWedgePosition();
+        if (Double.isNaN(p)) return true; // never commanded: treat as UP (the safe default)
         return Math.abs(p - Constants.FLOWER_WEDGE_UP) <= Math.abs(p - Constants.FLOWER_WEDGE_DOWN);
     }
 
-    /** Last commanded flower wedge position (servos have no position feedback). */
+    /**
+     * Last commanded flower wedge position (servos have no position feedback). Remembered here,
+     * not read back from the servo: when the auto timer stops an OpMode, the SDK can reset the
+     * servo controller before the OpMode's finally runs, and the servo then reports NaN (which
+     * made the AutoHandoff report DOWN for a wedge that was UP).
+     */
     public double getFlowerWedgePosition() {
-        return flowerWedgeLeft.getPosition();
+        return lastWedgeCommand;
     }
 
     /**
@@ -350,14 +393,18 @@ public class RobotHardware {
     /** Turret servo position, clipped to [TURRET_MIN_POSITION, TURRET_MAX_POSITION]. */
     public void setTurretPosition(double position) {
         // Position first, then enable (see setFlowerWedgePosition).
-        turret.setPosition(clip(position,
-                Constants.TURRET_MIN_POSITION, Constants.TURRET_MAX_POSITION));
+        double p = clip(position, Constants.TURRET_MIN_POSITION, Constants.TURRET_MAX_POSITION);
+        turret.setPosition(p);
         turret.setPwmEnable();
+        lastTurretCommand = p;
     }
 
-    /** Last commanded turret position (servo has no position feedback). */
+    /**
+     * Last commanded turret position (servo has no position feedback). Remembered here, not read
+     * back from the servo (see getFlowerWedgePosition).
+     */
     public double getTurretPosition() {
-        return turret.getPosition();
+        return lastTurretCommand;
     }
 
     /** Raw encoder velocities in ticks/sec (gear ratios not yet specified for these motors). */
@@ -544,10 +591,79 @@ public class RobotHardware {
     public boolean updatePinpoint() {
         try {
             pinpoint.update();
+            lastPinpointReadError = "";
             return true;
         } catch (RuntimeException e) {
+            lastPinpointReadError = e.getClass().getSimpleName()
+                    + (e.getMessage() == null ? "" : ": " + e.getMessage());
             return false;
         }
+    }
+
+    /**
+     * Sets the Pinpoint's I2C bus speed. The FTC driver runs it at FAST_400K; with
+     * PINPOINT_I2C_STANDARD_SPEED it is lowered to STANDARD_100K, which tolerates noise and long
+     * cables much better (2026-11-28: ~1 FAULT_BAD_READ every 1-4 s at 400 kHz, robot still).
+     * The speed is a per-bus hub setting, so Pedro's reads of the same Pinpoint use it too.
+     */
+    private void configurePinpointBusSpeed() {
+        if (!Constants.PINPOINT_I2C_STANDARD_SPEED) {
+            pinpointBusSpeed = "FAST_400K (driver default)";
+            return;
+        }
+        try {
+            Object client = pinpoint.getDeviceClient();
+            if (client instanceof com.qualcomm.hardware.lynx.LynxI2cDeviceSynch) {
+                ((com.qualcomm.hardware.lynx.LynxI2cDeviceSynch) client).setBusSpeed(
+                        com.qualcomm.hardware.lynx.LynxI2cDeviceSynch.BusSpeed.STANDARD_100K);
+                pinpointBusSpeed = "STANDARD_100K";
+            } else {
+                pinpointBusSpeed = "unchanged (client " + client.getClass().getSimpleName() + ")";
+            }
+        } catch (RuntimeException e) {
+            pinpointBusSpeed = "unchanged (" + e.getClass().getSimpleName() + ")";
+        }
+    }
+
+    /** Exception from the last failed updatePinpoint() ("" if the last read worked). */
+    public String getLastPinpointReadError() {
+        return lastPinpointReadError;
+    }
+
+    /**
+     * Pinpoint status from its last read: READY, CALIBRATING, NOT_READY, FAULT_BAD_READ,
+     * FAULT_X_POD_NOT_DETECTED, FAULT_Y_POD_NOT_DETECTED, FAULT_NO_PODS_DETECTED,
+     * FAULT_IMU_RUNAWAY (or UNREADABLE).
+     */
+    public String getPinpointStatusName() {
+        try {
+            return String.valueOf(pinpoint.getDeviceStatus());
+        } catch (RuntimeException e) {
+            return "UNREADABLE";
+        }
+    }
+
+    /**
+     * One-line Pinpoint diagnostics for the heading log: status, last read error, the
+     * Pinpoint's own loop time (us) and update frequency (Hz), and the I2C bus/port.
+     */
+    public String getPinpointDiagnostics() {
+        String loop;
+        try {
+            loop = String.format(java.util.Locale.US, "loop_us=%d;freq_hz=%.0f",
+                    pinpoint.getLoopTime(), pinpoint.getFrequency());
+        } catch (RuntimeException e) {
+            loop = "loop=UNREADABLE";
+        }
+        String where;
+        try {
+            where = pinpoint.getConnectionInfo();
+        } catch (RuntimeException e) {
+            where = "?";
+        }
+        return "status=" + getPinpointStatusName()
+                + ";read_error=" + (lastPinpointReadError.isEmpty() ? "none" : lastPinpointReadError)
+                + ";" + loop + ";bus_speed=" + pinpointBusSpeed + ";i2c=" + where;
     }
 
     /** True if the Pinpoint's last status read is READY. */

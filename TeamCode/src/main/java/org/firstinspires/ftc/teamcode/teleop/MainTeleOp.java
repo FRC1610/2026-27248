@@ -225,7 +225,8 @@ public class MainTeleOp extends LinearOpMode {
                 double realignHeading = headingFusion.takeRealignRequest();
                 HeadingFusion.Source headingSource = headingFusion.getSource();
                 headingMonitor.update(nowSec, pinpointOk, pinpointHeading, imuYaw, fusedHeading,
-                        headingSource);
+                        headingSource, robot::getPinpointStatusName,
+                        robot::getPinpointDiagnostics);
                 if (!Double.isNaN(realignHeading)) {
                     headingMonitor.log(nowSec, "PINPOINT_REALIGN", String.format(Locale.US,
                             "pinpoint_deg=%.1f;set_to_deg=%.1f (from IMU)",
@@ -583,7 +584,8 @@ public class MainTeleOp extends LinearOpMode {
                         robot.stopVision();
                     } finally {
                         headingMonitor.log(getRuntime(), "TELEOP_END",
-                                "pinpoint_losses=" + headingMonitor.getPinpointLosses());
+                                headingMonitor.getLossSummary() + ";"
+                                        + robot.getPinpointDiagnostics());
                         HeadingLog.close();
                         if (shootLog != null) shootLog.close();
                         if (log != null) {

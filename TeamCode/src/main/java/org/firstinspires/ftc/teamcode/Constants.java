@@ -262,6 +262,14 @@ public final class Constants {
     /** ...for this many loops in a row before it is used again. */
     public static final int PINPOINT_RETRUST_LOOPS = 25;
 
+    // ---- Pinpoint I2C ----
+    /**
+     * true = run the Pinpoint's I2C bus at STANDARD_100K instead of the driver's FAST_400K. At
+     * 400 kHz the Pinpoint returned corrupted data (FAULT_BAD_READ) about every 1-4 s on two
+     * different ports (2026-11-28). Set false to go back to 400 kHz.
+     */
+    public static final boolean PINPOINT_I2C_STANDARD_SPEED = true;
+
     // ---- Autonomous -> TeleOp handoff (AutoHandoff) ----
     /**
      * Main 2026 uses the Pinpoint heading, turret and flower wedge positions left by autonomous

@@ -67,7 +67,8 @@ public class LaunchFourAuto extends LinearOpMode {
             // robot.setFlywheelRpm().
 
             while (opModeInInit()) {
-                robot.selectAllianceLimelightPipeline();
+                // Auto: the start side's pipeline (only the tags we aim at).
+                robot.selectLimelightPipeline(robot.getStartSidePipeline());
                 robot.lights.showAlliance(robot.isRedAlliance());
                 telemetry.addData("Alliance", robot.isRedAlliance() ? "RED" : "BLUE");
                 telemetry.addLine("Keep still. START: track, launch " + LAUNCH_COUNT
@@ -83,7 +84,7 @@ public class LaunchFourAuto extends LinearOpMode {
             AutoLauncher launcher = new AutoLauncher(robot, shootLog);
             double flywheelRpm = ShootTuning.FLYWHEEL_RPM;
             launcher.start(LAUNCH_COUNT, flywheelRpm, LAUNCH_TIMEOUT_SEC,
-                    TurretDirection.FORWARD);
+                    TurretDirection.FORWARD, robot.getStartSidePipeline());
             Phase phase = Phase.LAUNCH;
 
             ElapsedTime timer = new ElapsedTime();

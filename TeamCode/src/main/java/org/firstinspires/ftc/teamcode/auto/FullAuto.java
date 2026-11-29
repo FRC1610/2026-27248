@@ -48,12 +48,16 @@ import java.util.function.BooleanSupplier;
  * the same LaunchSequence as Main 2026; ends early if the robot runs out of balls):
  * <ol>
  *   <li>Launch 1, turret FORWARD: the preloaded balls, before moving.
- *   <li>Path 1, wedge down; path 2 with the intake on; path 3, wedge up, intake off.
- *   <li>Path 4: the robot ends up backwards, so the turret is pre-turned to REVERSE while
- *       driving; then launch 2, turret REVERSE.
- *   <li>Path 5, wedge down, path 6.
+ *   <li>primaryStarttoFlower1Staging, wedge down; flower1StagingtoFlower1Intake with the intake
+ *       on; flower1IntaketoFlower1Staging, wedge up, intake off.
+ *   <li>flower1StagingtoFlower2: the robot ends up backwards, so the turret is pre-turned to
+ *       REVERSE while driving; then launch 2, turret REVERSE.
+ *   <li>flower2toFlower2Staging, wedge down, flower2StagingtoFlower2Intake; launch 3, turret
+ *       REVERSE (flywheel off after).
+ *   <li>flower2IntaketoParkRight (park).
  * </ol>
- * At AUTO_END_SEC a failsafe abandons the routine (stopping any launch) and drives to point 7.
+ * At AUTO_END_SEC a failsafe abandons the routine (stopping any launch) and drives to the park
+ * pose (flower2IntaketoParkRight's end). Poses: auto-paths/Primary-Auto-Path.pp.json.
  *
  * <p><b>Possession guard (max 4 balls):</b> each launch only counts as finished-empty once the
  * beam has seen no further ball after the 4th shot (AutoLauncher, AUTO_EMPTY_CONFIRM_SEC; extra
@@ -115,6 +119,18 @@ public class FullAuto extends LinearOpMode {
     private boolean failsafeTriggered = false;
     /** Routine chosen at START from the alliance and start-position switches. */
     private AutoMode autoMode = AutoMode.PRIMARY;
+    /**
+     * Limelight side pipelines (only the tags we aim at), fixed at START: the start side's
+     * pipeline for FORWARD launches, the same alliance's other side for REVERSE launches (e.g.
+     * Blue Scoring: 3 forward, 2 reversed).
+     */
+    private int startSidePipeline = -1;
+    private int oppositeSidePipeline = -1;
+
+    /** Pipeline for a launch with the turret starting in this direction. */
+    private int pipelineFor(TurretDirection direction) {
+        return direction == TurretDirection.REVERSE ? oppositeSidePipeline : startSidePipeline;
+    }
     /** SECONDARY: waiting for the Limelight to see a target. */
     private boolean waitingForTarget = false;
     private double targetWaitStartSec = 0;
@@ -137,7 +153,15 @@ public class FullAuto extends LinearOpMode {
     /** Heading events to heading_log.csv (shared with Main 2026). */
     private final HeadingMonitor headingMonitor = new HeadingMonitor("Full Auto");
 
-    private Pose start, point1, point2Start, point2, point3Start, point3, point4Start, point4, point4Control1, point5Start, point5, point6Start, point6, point7Start, point7;
+    private Pose start;
+    private Pose primaryStarttoFlower1Staging;
+    private Pose flower1StagingtoFlower1IntakeStart, flower1StagingtoFlower1Intake;
+    private Pose flower1IntaketoFlower1StagingStart, flower1IntaketoFlower1Staging;
+    private Pose flower1StagingtoFlower2Start, flower1StagingtoFlower2,
+            flower1StagingtoFlower2Control1;
+    private Pose flower2toFlower2StagingStart, flower2toFlower2Staging;
+    private Pose flower2StagingtoFlower2IntakeStart, flower2StagingtoFlower2Intake;
+    private Pose flower2IntaketoParkRightStart, flower2IntaketoParkRight;
 
     /**
      * Which routine runs, from the alliance and start-position switches:
@@ -182,13 +206,13 @@ public class FullAuto extends LinearOpMode {
                                     robot.getLatestLimelightResult().getTx()),
                             flywheelSetpointRpm, robot.getFlywheelRpm());
                 }),
-                launch(SHOTS, TurretDirection.FORWARD)
+                launch(SHOTS, TurretDirection.FORWARD, true) // only launch: flywheel off after
         );
     }
 
     /** A fresh, valid Limelight result from the alliance pipeline (reads the Limelight). */
     private boolean allianceTargetVisible() {
-        robot.selectAllianceLimelightPipeline();
+        robot.selectLimelightPipeline(startSidePipeline);
         robot.refreshLimelightResult();
         LLResult result = robot.getLatestLimelightResult();
         return result != null && result.isValid()
@@ -202,46 +226,48 @@ public class FullAuto extends LinearOpMode {
                 // launch 1: the preloaded balls, turret forward, before moving
                 launch(SHOTS, TurretDirection.FORWARD),
 
-                // path 1, then drop the wedge (only if launch 1 confirmed the robot empty)
-                follow(follower, path1()),
+                // start -> flower 1 staging, then drop the wedge (only if launch 1 confirmed
+                // the robot empty)
+                follow(follower, primaryStarttoFlower1Staging()),
                 collectWedgeDown(),
 
-                // path 2 with the intake running (only if confirmed empty)
+                // flower 1 staging -> intake with the intake running (only if confirmed empty)
                 collectIntake(),
-                follow(follower, path2()),
+                follow(follower, flower1StagingtoFlower1Intake()),
 
                 waitMs(1_500),
 
-                // path 3: wedge back up and intake off
-                follow(follower, path3()),
+                // back to flower 1 staging: wedge back up and intake off
+                follow(follower, flower1IntaketoFlower1Staging()),
                 wedge(true),
                 instant(() -> intakeOn = false),
 
-                // path 4: the robot ends up backwards, so turn the turret to REVERSE while
-                // driving, then launch 2 (turret reverse)
+                // flower 1 staging -> flower 2: the robot ends up backwards, so turn the turret
+                // to REVERSE while driving, then launch 2 (turret reverse)
                 instant(() -> {
                     flywheelSetpointRpm = FAR_FLYWHEEL_RPM;
                     turretHoldPosition = TurretDirection.REVERSE.servoPosition();
                 }),
-                follow(follower, path4()),
-                waitForArrival(point4, 4.0, 3.0),
+                follow(follower, flower1StagingtoFlower2()),
+                waitForArrival(flower1StagingtoFlower2, 4.0, 3.0),
                 launch(SHOTS, TurretDirection.REVERSE),
 
-                // path 5: wait until actually at point5 before dropping wedge / intaking (only
-                // if launch 2 confirmed the robot empty)
-                follow(follower, path5()),
-                waitForArrival(point5, 1.5, 2.0),
+                // flower 2 -> flower 2 staging: wait until actually there before dropping the
+                // wedge / intaking (only if launch 2 confirmed the robot empty)
+                follow(follower, flower2toFlower2Staging()),
+                waitForArrival(flower2toFlower2Staging, 1.5, 2.0),
                 collectWedgeDown(),
                 //instant(() -> intakeOn = true),
-                follow(follower, path6()),
-                launch(SHOTS, TurretDirection.REVERSE), // shoot newly picked up set
+                follow(follower, flower2StagingtoFlower2Intake()),
+                launch(SHOTS, TurretDirection.REVERSE, true), // last launch: flywheel off after
 
+                // park right
                 wedge(true),
                 instant(() -> intakeOn = false),
                 instant(() -> routineAtPath7 = true),
-                follow(follower, path7()),
+                follow(follower, flower2IntaketoParkRight()),
                 instant(() -> turretHoldPosition = Constants.TURRET_HOLD_POSITION),
-                waitForArrival(point7, 1.5, 2.0)
+                waitForArrival(flower2IntaketoParkRight, 1.5, 2.0)
 
 
 //                waitMs(INTAKE_DWELL_MS),
@@ -318,6 +344,14 @@ public class FullAuto extends LinearOpMode {
      * flywheel keeps spinning and the turret holds the launch direction afterwards.
      */
     private Command launch(int count, TurretDirection direction) {
+        return launch(count, direction, false);
+    }
+
+    /**
+     * @param lastLaunch true for the routine's final launch: afterwards the flywheel turns off
+     *                   and the turret returns to TURRET_HOLD_POSITION (nothing left to launch)
+     */
+    private Command launch(int count, TurretDirection direction, boolean lastLaunch) {
         final int[] retriesLeft = new int[1];
         return sequential(
                 instant(() -> {
@@ -328,7 +362,8 @@ public class FullAuto extends LinearOpMode {
                             String.format(Locale.US, "launch=%d;direction=%s;x=%.1f;y=%.1f",
                                     launchNumber, direction, here.x(), here.y()));
                     retriesLeft[0] = Constants.AUTO_LAUNCH_EMPTY_RETRIES;
-                    launcher.start(count, flywheelSetpointRpm, SHOOT_TIMEOUT_SEC, direction);
+                    launcher.start(count, flywheelSetpointRpm, SHOOT_TIMEOUT_SEC, direction,
+                            pipelineFor(direction));
                 }),
                 // Possession safety: if the launch ended without confirming the robot empty
                 // (STUCK or TIMEOUT), launch again (AUTO_LAUNCH_EMPTY_RETRIES times, time
@@ -346,7 +381,8 @@ public class FullAuto extends LinearOpMode {
                                     launchNumber, launcher.getSummary()),
                             flywheelSetpointRpm, robot.getFlywheelRpm());
                     launcher.start(count, flywheelSetpointRpm,
-                            Constants.AUTO_LAUNCH_RETRY_TIMEOUT_SEC, direction);
+                            Constants.AUTO_LAUNCH_RETRY_TIMEOUT_SEC, direction,
+                            pipelineFor(direction));
                     return false;
                 }),
                 instant(() -> {
@@ -359,8 +395,15 @@ public class FullAuto extends LinearOpMode {
                                 flywheelSetpointRpm, robot.getFlywheelRpm());
                     }
                     lastLaunchSummary = launchNumber + ": " + launcher.getSummary();
-                    launcher.stop(true); // keep the flywheel spinning
-                    turretHoldPosition = direction.servoPosition();
+                    if (lastLaunch) {
+                        // Nothing left to launch: flywheel off, turret back to forward.
+                        flywheelOn = false;
+                        launcher.stop(false);
+                        turretHoldPosition = Constants.TURRET_HOLD_POSITION;
+                    } else {
+                        launcher.stop(true); // keep the flywheel spinning for the next launch
+                        turretHoldPosition = direction.servoPosition();
+                    }
                     // Start loading fresh: the launcher fired the balls this one knew about.
                     loadSequence = new LaunchSequence(robot.isBallAtUptake());
                 })
@@ -389,9 +432,12 @@ public class FullAuto extends LinearOpMode {
 
             // INIT: alliance, start side and the routine they select follow the switches live.
             while (opModeInInit()) {
-                robot.selectAllianceLimelightPipeline();
+                // Auto uses the side pipelines (only the tags we aim at); TeleOp keeps 8 / 9.
+                robot.selectLimelightPipeline(robot.getStartSidePipeline());
                 robot.lights.showAlliance(robot.isRedAlliance());
                 AutoMode mode = modeFor(robot.isRedAlliance(), robot.isAudienceStart());
+                telemetry.addData("Limelight pipelines", "forward %d, reversed %d",
+                        robot.getStartSidePipeline(), robot.getOppositeSidePipeline());
                 telemetry.addData("Alliance", robot.isRedAlliance() ? "RED" : "BLUE");
                 telemetry.addData("Starting side", robot.getStartPositionName());
                 telemetry.addData("Auto mode", mode);
@@ -404,6 +450,9 @@ public class FullAuto extends LinearOpMode {
             if (isStopRequested()) return;
             started = true;
             autoMode = modeFor(robot.isRedAlliance(), robot.isAudienceStart());
+            startSidePipeline = robot.getStartSidePipeline();
+            oppositeSidePipeline = robot.getOppositeSidePipeline();
+            robot.selectLimelightPipeline(startSidePipeline);
 
             String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
             shootLog = new ShootLog(AppUtil.ROBOT_DATA_DIR, "fullauto_" + stamp);
@@ -452,7 +501,8 @@ public class FullAuto extends LinearOpMode {
                     intakeOn = false;
                     robot.setFlowerWedgePosition(Constants.FLOWER_WEDGE_UP);
                     Pose here = follower.pose();
-                    schedule(follow(follower, Paths.line(here, point7).linear(here, point7)));
+                    schedule(follow(follower, Paths.line(here, flower2IntaketoParkRight)
+                            .linear(here, flower2IntaketoParkRight)));
                 }
 
                 follower.update();
@@ -508,8 +558,8 @@ public class FullAuto extends LinearOpMode {
                 String reason = autoMode == AutoMode.SECONDARY
                         ? (waitingForTarget ? "secondary: never saw a target (no launch)"
                         : "secondary: launched or stopped (no driving)")
-                        : failsafeTriggered ? "failsafe (drove to point 7)"
-                        : routineAtPath7 ? "park path (routine reached path 7)"
+                        : failsafeTriggered ? "failsafe (drove to park right)"
+                        : routineAtPath7 ? "park path (routine reached flower2IntaketoParkRight)"
                         : "stopped mid-routine (driver stop or 30 s timer)";
                 double pedroHeading = Double.NaN;
                 String where = "";
@@ -521,11 +571,11 @@ public class FullAuto extends LinearOpMode {
                 headingMonitor.log(autoTimer.seconds(), "AUTO_END", pedroHeading,
                         robot.readImuYawRadians(), fusedHeadingRad, String.format(Locale.US,
                                 "reason=%s;handoff_deg=%.1f (start-relative);"
-                                        + "start_deg=%.1f;pinpoint_losses=%d;turret=%.3f;"
+                                        + "start_deg=%.1f;pinpoint=[%s];turret=%.3f;"
                                         + "wedge=%s%s",
                                 reason, Math.toDegrees(handoffHeadingRad),
                                 start == null ? Double.NaN : Math.toDegrees(start.heading()),
-                                headingMonitor.getPinpointLosses(), robot.getTurretPosition(),
+                                headingMonitor.getLossSummary(), robot.getTurretPosition(),
                                 robot.isFlowerWedgeUp() ? "UP" : "DOWN", where));
             }
             HeadingLog.close();
@@ -549,7 +599,8 @@ public class FullAuto extends LinearOpMode {
         boolean pinpointOk = robot.isPinpointReady() && Double.isFinite(pedroHeading);
         fusedHeadingRad = headingFusion.update(pinpointOk, pedroHeading, imuYaw);
         headingMonitor.update(nowSec, pinpointOk, pedroHeading, imuYaw, fusedHeadingRad,
-                headingFusion.getSource());
+                headingFusion.getSource(), robot::getPinpointStatusName,
+                robot::getPinpointDiagnostics);
         double realign = headingFusion.takeRealignRequest();
         if (Double.isFinite(realign)) {
             Pose here = follower.pose();
@@ -600,49 +651,61 @@ public class FullAuto extends LinearOpMode {
                 : poseFactory.of(x, y, headingDegrees);
     }
 
+    /**
+     * Poses from auto-paths/Primary-Auto-Path.pp.json, written in blue coordinates; for red they
+     * are mirrored (pose()).
+     */
     private void buildPoses(boolean red) {
         start = pose(83.2372, 132.6357, -90, red);
-        point1 = pose(117.8534, 94.2833, 0, red);
-        point2Start = point1;
-        point2 = pose(127.67, 94.3124, 0, red);
-        point3Start = point2;
-        point3 = pose(118.11, 94.3457, 0, red);
-        point4Start = point3;
-        point4 = pose(94.4022, 11.6843, -90, red);
-        point4Control1 = pose(137.629, 63.8705, 0, red);
-        point5Start = point4;
-        point5 = pose(94.4163, 22.375, -90, red);
-        point6Start = point5;
-        point6 = pose(94.434, 13.8336, -90, red);
-        point7Start = point6;
-        point7 = pose(132.924, 21.2809, 180, red);
+        primaryStarttoFlower1Staging = pose(117.8534, 94.2833, 0, red);
+        flower1StagingtoFlower1IntakeStart = pose(117.8534, 94.2833, 0, red);
+        flower1StagingtoFlower1Intake = pose(127.67, 94.3124, 0, red);
+        flower1IntaketoFlower1StagingStart = pose(127.67, 94.3124, 0, red);
+        flower1IntaketoFlower1Staging = pose(118.1094, 94.3457, 0, red);
+        flower1StagingtoFlower2Start = pose(118.1094, 94.3457, 0, red);
+        flower1StagingtoFlower2 = pose(94.4, 13.68, -90, red);
+        flower1StagingtoFlower2Control1 = pose(137.629, 63.8705, 0, red);
+        flower2toFlower2StagingStart = pose(94.4, 13.68, -90, red);
+        flower2toFlower2Staging = pose(94.4163, 24.375, -90, red);
+        flower2StagingtoFlower2IntakeStart = pose(94.4163, 24.375, -90, red);
+        flower2StagingtoFlower2Intake = pose(94.4523, 12.9919, -90, red);
+        flower2IntaketoParkRightStart = pose(94.4523, 12.9919, -90, red);
+        flower2IntaketoParkRight = pose(132.924, 21.2809, 180, red);
     }
 
-    public Path path1() {
-        return Paths.line(start, point1).linear(start, point1);
+    public Path primaryStarttoFlower1Staging() {
+        return Paths.line(start, primaryStarttoFlower1Staging)
+                .linear(start, primaryStarttoFlower1Staging);
     }
 
-    public Path path2() {
-        return Paths.line(point2Start, point2).linear(point2Start, point2);
+    public Path flower1StagingtoFlower1Intake() {
+        return Paths.line(flower1StagingtoFlower1IntakeStart, flower1StagingtoFlower1Intake)
+                .linear(flower1StagingtoFlower1IntakeStart, flower1StagingtoFlower1Intake);
     }
 
-    public Path path3() {
-        return Paths.line(point3Start, point3).linear(point3Start, point3);
+    public Path flower1IntaketoFlower1Staging() {
+        return Paths.line(flower1IntaketoFlower1StagingStart, flower1IntaketoFlower1Staging)
+                .linear(flower1IntaketoFlower1StagingStart, flower1IntaketoFlower1Staging);
     }
 
-    public Path path4() {
-        return Paths.curve(point4Start, point4Control1, point4).linear(point4Start, point4);
+    public Path flower1StagingtoFlower2() {
+        return Paths.curve(flower1StagingtoFlower2Start, flower1StagingtoFlower2Control1,
+                        flower1StagingtoFlower2)
+                .linear(flower1StagingtoFlower2Start, flower1StagingtoFlower2);
     }
 
-    public Path path5() {
-        return Paths.line(point5Start, point5).linear(point5Start, point5);
+    public Path flower2toFlower2Staging() {
+        return Paths.line(flower2toFlower2StagingStart, flower2toFlower2Staging)
+                .linear(flower2toFlower2StagingStart, flower2toFlower2Staging);
     }
 
-    public Path path6() {
-        return Paths.line(point6Start, point6).linear(point6Start, point6);
+    public Path flower2StagingtoFlower2Intake() {
+        return Paths.line(flower2StagingtoFlower2IntakeStart, flower2StagingtoFlower2Intake)
+                .linear(flower2StagingtoFlower2IntakeStart, flower2StagingtoFlower2Intake);
     }
 
-    public Path path7() {
-        return Paths.line(point7Start, point7).linear(point7Start, point7);
+    public Path flower2IntaketoParkRight() {
+        return Paths.line(flower2IntaketoParkRightStart, flower2IntaketoParkRight)
+                .linear(flower2IntaketoParkRightStart, flower2IntaketoParkRight);
     }
 }
