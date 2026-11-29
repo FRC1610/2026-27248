@@ -1,6 +1,7 @@
 # Limelight pipelines
 
-Backups of the Limelight 3A pipelines (`.vpr` files). No pipelines are stored here yet.
+Backups of the Limelight 3A pipelines (`.vpr` files): `RedScoring`, `RedAudience`,
+`BlueAudience`, `BlueScoring`, `AllRed`, `AllBlue`.
 
 ## Pipeline slots used by the code
 
