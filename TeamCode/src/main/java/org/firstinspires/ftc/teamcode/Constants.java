@@ -262,6 +262,27 @@ public final class Constants {
     /** ...for this many loops in a row before it is used again. */
     public static final int PINPOINT_RETRUST_LOOPS = 25;
 
+    // ---- Full Auto: driving into a flower (FullAuto.followIntoFlower / flowerIntakeModifiers) ----
+    /**
+     * Pedro path overrides for the two flower intake paths, so the robot doesn't push forever
+     * when the flower / wall stops it short of the end pose (defaults in brackets):
+     * parametric T: the path counts as at its end from 1 - this along it [0.025 = 97.5%].
+     */
+    public static final double FLOWER_INTAKE_PARAMETRIC_T = 0.15;
+    /** Then completes after this long correcting at the end (ms) [100]... */
+    public static final double FLOWER_INTAKE_END_TIMEOUT_MS = 250.0;
+    /** ...or once within this distance of the end pose (in) [0.1]. */
+    public static final double FLOWER_INTAKE_TRANSLATIONAL_IN = 1.5;
+    /** Approach speed, fraction of the max achievable speed (slower into the flower). */
+    public static final double FLOWER_INTAKE_MAX_PATH_SPEED = 0.5;
+    /** Braking aggression at the end [1.0]; lower = gentler stop. */
+    public static final double FLOWER_INTAKE_BRAKE_AGGRESSION = 0.8;
+    /**
+     * Safety net: the flower intake follow is ended after this long (ms) even if Pedro never
+     * declares the path complete; the robot then holds where it is.
+     */
+    public static final double FLOWER_INTAKE_FOLLOW_TIMEOUT_MS = 2000.0;
+
     // ---- Pinpoint I2C ----
     /**
      * true = run the Pinpoint's I2C bus at STANDARD_100K instead of the driver's FAST_400K. At

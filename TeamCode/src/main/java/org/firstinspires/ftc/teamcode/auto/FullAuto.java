@@ -9,7 +9,11 @@ import com.pedropathing.ivy.Command;
 import com.pedropathing.ivy.Scheduler;
 import static com.pedropathing.ivy.Scheduler.schedule;
 import static com.pedropathing.ivy.commands.Commands.*;
+import static com.pedropathing.ivy.groups.Groups.race;
 import static com.pedropathing.ivy.groups.Groups.sequential;
+
+import com.pedropathing.algorithm.ForesightConfig;
+import com.pedropathing.config.Modifier;
 import static com.pedropathing.ivy.pedro.PedroCommands.follow;
 
 import com.qualcomm.hardware.limelightvision.LLResult;
@@ -42,7 +46,8 @@ import java.util.function.BooleanSupplier;
  * Autonomous, routine picked from the alliance and start-position switches (shown during INIT):
  * PRIMARY (Blue Scoring, Red Audience; the hive is already tipped up) runs the path routine
  * below; SECONDARY (Blue Audience, Red Scoring) waits until the Limelight sees a valid target,
- * then launches the preloaded balls, without driving (see {@link AutoMode}).
+ * then launches the preloaded balls, then drives to park (secondaryStarttoPullForwardRotate,
+ * secondaryFlower2Staging, secondaryFlower2toParkRight; see {@link AutoMode}).
  *
  * <p>PRIMARY: full autonomous with Pedro paths. Both launches use {@link AutoLauncher} (turret swing, aim,
  * the same LaunchSequence as Main 2026; ends early if the robot runs out of balls):
@@ -133,6 +138,8 @@ public class FullAuto extends LinearOpMode {
     }
     /** SECONDARY: waiting for the Limelight to see a target. */
     private boolean waitingForTarget = false;
+    /** SECONDARY: the launch is done and the robot is driving to park. */
+    private boolean secondaryDriving = false;
     private double targetWaitStartSec = 0;
     /** START was pressed (only then is there anything to hand to TeleOp). */
     private boolean started = false;
@@ -153,7 +160,12 @@ public class FullAuto extends LinearOpMode {
     /** Heading events to heading_log.csv (shared with Main 2026). */
     private final HeadingMonitor headingMonitor = new HeadingMonitor("Full Auto");
 
+    /** The follower's start pose: primaryStart or secondaryStart, by mode. */
     private Pose start;
+    private Pose primaryStart;
+    private Pose secondaryStart, secondaryStarttoPullForwardRotate;
+    private Pose secondaryFlower2StagingStart, secondaryFlower2Staging;
+    private Pose secondaryFlower2toParkRightStart, secondaryFlower2toParkRight;
     private Pose primaryStarttoFlower1Staging;
     private Pose primaryFlower1StagingtoFlower1IntakeStart, primaryFlower1StagingtoFlower1Intake;
     private Pose primaryFlower1IntaketoFlower1StagingStart, primaryFlower1IntaketoFlower1Staging;
@@ -169,7 +181,7 @@ public class FullAuto extends LinearOpMode {
      *   <li>PRIMARY (Blue Scoring, Red Audience: the hive is already tipped up): the full path
      *       routine, {@link #autoRoutine()}.
      *   <li>SECONDARY (Blue Audience, Red Scoring): wait until the Limelight sees a valid
-     *       alliance target, then launch the preloaded balls; no driving
+     *       alliance target, launch the preloaded balls, then drive to park
      *       ({@link #secondaryRoutine()}).
      * </ul>
      */
@@ -184,8 +196,9 @@ public class FullAuto extends LinearOpMode {
     /**
      * SECONDARY: flywheel off and turret held forward, wait until the Limelight sees a valid
      * target on the alliance pipeline, then spin up and launch the preloaded balls (turret
-     * FORWARD).
-     * No paths. If no target is ever seen, the robot just keeps waiting (holding its balls).
+     * FORWARD), then drive: pull forward, flower 2 staging, park right (Secondary-Path.pp.json).
+     * Nothing moves before the target is seen: if no target is ever seen, the robot keeps waiting
+     * at the start (holding its balls) and does not park.
      */
     public Command secondaryRoutine() {
         return sequential(
@@ -206,7 +219,15 @@ public class FullAuto extends LinearOpMode {
                                     robot.getLatestLimelightResult().getTx()),
                             flywheelSetpointRpm, robot.getFlywheelRpm());
                 }),
-                launch(SHOTS, TurretDirection.FORWARD, true) // only launch: flywheel off after
+                launch(SHOTS, TurretDirection.FORWARD, true), // only launch: flywheel off after
+
+                // then drive: pull forward, flower 2 staging, park right
+                instant(() -> secondaryDriving = true),
+                follow(follower, secondaryStarttoPullForwardRotate()),
+                follow(follower, secondaryFlower2Staging()),
+                instant(() -> routineAtPath7 = true),
+                follow(follower, secondaryFlower2toParkRight()),
+                waitForArrival(secondaryFlower2toParkRight, 1.5, 2.0)
         );
     }
 
@@ -233,7 +254,7 @@ public class FullAuto extends LinearOpMode {
 
                 // flower 1 staging -> intake with the intake running (only if confirmed empty)
                 collectIntake(),
-                follow(follower, primaryFlower1StagingtoFlower1Intake()),
+                followIntoFlower(primaryFlower1StagingtoFlower1Intake(), "flower 1"),
 
                 waitMs(1_500),
 
@@ -258,7 +279,7 @@ public class FullAuto extends LinearOpMode {
                 waitForArrival(primaryFlower2toFlower2Staging, 1.5, 2.0),
                 collectWedgeDown(),
                 //instant(() -> intakeOn = true),
-                follow(follower, primaryFlower2StagingtoFlower2Intake()),
+                followIntoFlower(primaryFlower2StagingtoFlower2Intake(), "flower 2"),
                 launch(SHOTS, TurretDirection.REVERSE, true), // last launch: flywheel off after
 
                 // park right
@@ -320,6 +341,32 @@ public class FullAuto extends LinearOpMode {
         return sequential(
                 instant(() -> robot.setFlowerWedgePosition(up ? Constants.FLOWER_WEDGE_UP : Constants.FLOWER_WEDGE_DOWN)),
                 waitMs(WEDGE_MOVE_MS)
+        );
+    }
+
+    /**
+     * Drive into a flower without pushing forever: the path's own overrides
+     * (flowerIntakeModifiers) let it complete against the flower; as a safety net the follow
+     * is cut off after FLOWER_INTAKE_FOLLOW_TIMEOUT_MS. Either way the robot then holds
+     * where it actually is, so it stops pushing toward an end pose it can't reach. Logged as
+     * FLOWER_INTAKE_END (timed_out, distance to the end pose, x/y).
+     */
+    private Command followIntoFlower(Path path, String name) {
+        final double[] startSec = new double[1];
+        return sequential(
+                instant(() -> startSec[0] = autoTimer.seconds()),
+                race(follow(follower, path), waitMs(Constants.FLOWER_INTAKE_FOLLOW_TIMEOUT_MS)),
+                instant(() -> {
+                    boolean timedOut = follower.following();
+                    Pose here = follower.pose();
+                    double nowSec = autoTimer.seconds();
+                    shootLog.note(nowSec, "FLOWER_INTAKE_END", String.format(Locale.US,
+                                    "%s;timed_out=%b;elapsed_s=%.2f;to_end_in=%.1f;x=%.1f;y=%.1f",
+                                    name, timedOut, nowSec - startSec[0],
+                                    follower.distanceToEndpoint(), here.x(), here.y()),
+                            flywheelSetpointRpm, robot.getFlywheelRpm());
+                    follower.hold(here);
+                })
         );
     }
 
@@ -443,7 +490,7 @@ public class FullAuto extends LinearOpMode {
                 telemetry.addData("Auto mode", mode);
                 telemetry.addLine(mode == AutoMode.PRIMARY
                         ? "PRIMARY: full path routine (hive already tipped up)"
-                        : "SECONDARY: wait for Limelight target, then launch 4. No driving.");
+                        : "SECONDARY: wait for Limelight target, launch 4, then park.");
                 telemetry.update();
                 idle();
             }
@@ -458,7 +505,7 @@ public class FullAuto extends LinearOpMode {
             shootLog = new ShootLog(AppUtil.ROBOT_DATA_DIR, "fullauto_" + stamp);
             launcher = new AutoLauncher(robot, shootLog);
 
-            buildPoses(robot.isRedAlliance());
+            buildPoses(robot.isRedAlliance(), autoMode);
             follower.setPose(start);
             follower.update();
             // IMU backup: the IMU (zeroed at INIT) is lined up to the start heading.
@@ -488,7 +535,7 @@ public class FullAuto extends LinearOpMode {
                 double dtSec = nowSec - lastLoopSec;
                 lastLoopSec = nowSec;
 
-                // failsafe (PRIMARY only: SECONDARY never drives)
+                // failsafe (PRIMARY only: SECONDARY only drives after its launch)
                 if (autoMode == AutoMode.PRIMARY && !failsafeTriggered && !routineAtPath7
                         && nowSec >= AUTO_END_SEC) {
                     failsafeTriggered = true;
@@ -556,8 +603,10 @@ public class FullAuto extends LinearOpMode {
                         robot.isFlowerWedgeUp());
                 // heading_log.csv: how auto ended and exactly what was handed to TeleOp.
                 String reason = autoMode == AutoMode.SECONDARY
-                        ? (waitingForTarget ? "secondary: never saw a target (no launch)"
-                        : "secondary: launched or stopped (no driving)")
+                        ? (waitingForTarget ? "secondary: never saw a target (no launch, no park)"
+                        : routineAtPath7 ? "secondary: launched, park path started"
+                        : secondaryDriving ? "secondary: launched, stopped while driving"
+                        : "secondary: stopped during the launch")
                         : failsafeTriggered ? "failsafe (drove to park right)"
                         : routineAtPath7 ? "park path (routine reached primaryFlower2IntaketoParkRight)"
                         : "stopped mid-routine (driver stop or 30 s timer)";
@@ -655,8 +704,18 @@ public class FullAuto extends LinearOpMode {
      * Poses from auto-paths/Primary-Auto-Path.pp.json, written in blue coordinates; for red they
      * are mirrored (pose()).
      */
-    private void buildPoses(boolean red) {
-        start = pose(83.2372, 132.6357, -90, red);
+    private void buildPoses(boolean red, AutoMode mode) {
+        // SECONDARY poses: auto-paths/Secondary-Path.pp.json (blue coordinates, mirrored for red).
+        secondaryStart = pose(81.164, 9.1381, 90, red);
+        secondaryStarttoPullForwardRotate = pose(81.5433, 22.849, 90, red);
+        secondaryFlower2StagingStart = pose(81.5433, 22.849, 270, red);
+        secondaryFlower2Staging = pose(94.5241, 22.7591, 270, red);
+        secondaryFlower2toParkRightStart = pose(94.5241, 22.7591, 270, red);
+        secondaryFlower2toParkRight = pose(132.0602, 22.6932, 90, red);
+
+        primaryStart = pose(83.2372, 132.6357, -90, red);
+        // The follower starts here; the TeleOp handoff heading is relative to it.
+        start = mode == AutoMode.SECONDARY ? secondaryStart : primaryStart;
         primaryStarttoFlower1Staging = pose(117.8534, 94.2833, 0, red);
         primaryFlower1StagingtoFlower1IntakeStart = pose(117.8534, 94.2833, 0, red);
         primaryFlower1StagingtoFlower1Intake = pose(127.67, 94.3124, 0, red);
@@ -674,13 +733,48 @@ public class FullAuto extends LinearOpMode {
     }
 
     public Path primaryStarttoFlower1Staging() {
-        return Paths.line(start, primaryStarttoFlower1Staging)
-                .linear(start, primaryStarttoFlower1Staging);
+        return Paths.line(primaryStart, primaryStarttoFlower1Staging)
+                .linear(primaryStart, primaryStarttoFlower1Staging);
+    }
+
+    public Path secondaryStarttoPullForwardRotate() {
+        return Paths.line(secondaryStart, secondaryStarttoPullForwardRotate)
+                .linear(secondaryStart, secondaryStarttoPullForwardRotate);
+    }
+
+    public Path secondaryFlower2Staging() {
+        return Paths.line(secondaryFlower2StagingStart, secondaryFlower2Staging)
+                .linear(secondaryFlower2StagingStart, secondaryFlower2Staging);
+    }
+
+    public Path secondaryFlower2toParkRight() {
+        return Paths.line(secondaryFlower2toParkRightStart, secondaryFlower2toParkRight)
+                .linear(secondaryFlower2toParkRightStart, secondaryFlower2toParkRight);
     }
 
     public Path primaryFlower1StagingtoFlower1Intake() {
         return Paths.line(primaryFlower1StagingtoFlower1IntakeStart, primaryFlower1StagingtoFlower1Intake)
-                .linear(primaryFlower1StagingtoFlower1IntakeStart, primaryFlower1StagingtoFlower1Intake);
+                .linear(primaryFlower1StagingtoFlower1IntakeStart, primaryFlower1StagingtoFlower1Intake)
+                .with(flowerIntakeModifiers());
+    }
+
+    /**
+     * Per-path Foresight overrides for driving into a flower (applied while the path runs,
+     * reverted after). The flower / wall can stop the robot short of the end pose; with the
+     * defaults (parametric T 0.025) the path then never reaches its parametric end, so its
+     * timeout never starts and it never completes. Here "at the end" starts earlier, then
+     * the path finishes after a short timeout or within a looser distance, approaching slower
+     * and braking gentler.
+     */
+    private Modifier[] flowerIntakeModifiers() {
+        ForesightConfig fc = org.firstinspires.ftc.teamcode.pedro.Constants.foresightConfig;
+        return new Modifier[]{
+                fc.parametricTConstraint.at(Constants.FLOWER_INTAKE_PARAMETRIC_T),
+                fc.timeoutConstraint.at(Constants.FLOWER_INTAKE_END_TIMEOUT_MS),
+                fc.translationalConstraint.at(Constants.FLOWER_INTAKE_TRANSLATIONAL_IN),
+                fc.maxPathSpeed.at(Constants.FLOWER_INTAKE_MAX_PATH_SPEED),
+                fc.brakeAggression.at(Constants.FLOWER_INTAKE_BRAKE_AGGRESSION)
+        };
     }
 
     public Path primaryFlower1IntaketoFlower1Staging() {
@@ -701,7 +795,8 @@ public class FullAuto extends LinearOpMode {
 
     public Path primaryFlower2StagingtoFlower2Intake() {
         return Paths.line(primaryFlower2StagingtoFlower2IntakeStart, primaryFlower2StagingtoFlower2Intake)
-                .linear(primaryFlower2StagingtoFlower2IntakeStart, primaryFlower2StagingtoFlower2Intake);
+                .linear(primaryFlower2StagingtoFlower2IntakeStart, primaryFlower2StagingtoFlower2Intake)
+                .with(flowerIntakeModifiers());
     }
 
     public Path primaryFlower2IntaketoParkRight() {
