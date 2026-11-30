@@ -1,3 +1,4 @@
+<!--
 ## NOTICE
 
 This repository contains the public FTC SDK for the BIOBUZZ (2026-2027) competition season.
@@ -1398,8 +1399,8 @@ Changes include:
 **************************************************************************************
 
 Additional Notes Regarding Version 3.00 (built on 17.04.13)
-
-Robot code for FTC team 27248 (FRC1610 organization), 2026–27 season.
+-->
+# FTC 27248 Blackwater Robotics, 2026–27 BIOBUZZ season
 
 - **Built on:** FTC SDK 12.0, Android Studio and Java.
 - **Robot:** a Control Hub plus an Expansion Hub.
