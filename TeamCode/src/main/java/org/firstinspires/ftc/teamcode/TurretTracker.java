@@ -32,11 +32,11 @@ package org.firstinspires.ftc.teamcode;
  *       the target has been out of view for TURRET_TARGET_LOST_TIMEOUT_SEC, the Limelight stops
  *       sending data, or a new tracker is made (tracking toggled off and on). Used to find the
  *       goal when the robot is sitting sideways to it.
- *   <li><b>Shoot on the move</b> (SOTM_ENABLED, only with {@link #setTranslation} and a known
+ *   <li><b>Launch on the move</b> (LOTM_ENABLED, only with {@link #setTranslation} and a known
  *       goal distance): the robot's sideways motion is added each loop so the aim keeps
  *       following the goal while the robot drives or is pushed (the Pinpoint assist above only
  *       covers turning). The turret is also aimed ahead of the goal by
- *       asin(v_sideways / SOTM_BALL_SPEED_IPS), so the ball, which keeps the robot's velocity,
+ *       asin(v_sideways / LOTM_BALL_SPEED_IPS), so the ball, which keeps the robot's velocity,
  *       still goes in. Range change toward/away from the goal is not corrected.
  * </ul>
  *
@@ -81,7 +81,7 @@ public class TurretTracker {
     /** True from a big swing (wrap) until its holdoff runs out. */
     private boolean swinging = false;
     private State state = State.WAITING_FOR_TARGET;
-    // Shoot on the move: robot velocity (robot frame) and goal distance from setTranslation.
+    // Launch on the move: robot velocity (robot frame) and goal distance from setTranslation.
     private double forwardIps = 0;
     private double leftIps = 0;
     private double goalDistanceIn = Double.NaN;
@@ -135,8 +135,8 @@ public class TurretTracker {
     }
 
     /**
-     * Shoot on the move: robot velocity and goal distance for the next {@link #update} (see
-     * {@link ShootOnTheMove}). Not calling it (or a NaN distance) leaves the turret as before.
+     * Launch on the move: robot velocity and goal distance for the next {@link #update} (see
+     * {@link LaunchOnTheMove}). Not calling it (or a NaN distance) leaves the turret as before.
      *
      * @param forwardIps robot velocity along its front (in/s)
      * @param leftIps    robot velocity toward its left side (in/s)
@@ -234,11 +234,11 @@ public class TurretTracker {
         double turretNowDeg = commandedDeg - rotationDeg;
         if (hasAim) aimDeg -= rotationDeg;
 
-        // Shoot on the move: the goal direction also changes as the robot moves sideways to it.
+        // Launch on the move: the goal direction also changes as the robot moves sideways to it.
         // For a goal at bearing b and distance d (robot frame, x forward, y left), moving at
         // (vf, vl) turns the bearing at (sin(b) * vf - cos(b) * vl) / d rad/s.
-        boolean motionKnown = ShootTuning.SOTM_ENABLED && Double.isFinite(goalDistanceIn)
-                && goalDistanceIn >= Constants.SOTM_MIN_DISTANCE_IN;
+        boolean motionKnown = LaunchTuning.LOTM_ENABLED && Double.isFinite(goalDistanceIn)
+                && goalDistanceIn >= Constants.LOTM_MIN_DISTANCE_IN;
         if (hasAim && motionKnown) {
             double b = Math.toRadians(aimDeg);
             double rateRad = (Math.sin(b) * forwardIps - Math.cos(b) * leftIps) / goalDistanceIn;
@@ -306,13 +306,13 @@ public class TurretTracker {
         // Lead: the ball keeps the robot's sideways velocity v_perp (CCW+ across the line to the
         // goal), so aim asin(v_perp / ball speed) the other way to cancel it.
         double lead = 0;
-        if (motionKnown && ShootTuning.SOTM_BALL_SPEED_IPS > 0) {
+        if (motionKnown && LaunchTuning.LOTM_BALL_SPEED_IPS > 0) {
             double b = Math.toRadians(aimDeg);
             double vPerp = -Math.sin(b) * forwardIps + Math.cos(b) * leftIps;
-            double ratio = clamp(ShootTuning.SOTM_LEAD_GAIN * vPerp
-                    / ShootTuning.SOTM_BALL_SPEED_IPS, -0.9, 0.9);
+            double ratio = clamp(LaunchTuning.LOTM_LEAD_GAIN * vPerp
+                    / LaunchTuning.LOTM_BALL_SPEED_IPS, -0.9, 0.9);
             lead = clamp(-Math.toDegrees(Math.asin(ratio)),
-                    -ShootTuning.SOTM_MAX_LEAD_DEG, ShootTuning.SOTM_MAX_LEAD_DEG);
+                    -LaunchTuning.LOTM_MAX_LEAD_DEG, LaunchTuning.LOTM_MAX_LEAD_DEG);
         }
         leadDeg = lead;
 
@@ -382,7 +382,7 @@ public class TurretTracker {
         return aimDeg;
     }
 
-    /** Shoot-on-the-move lead (deg, CCW+) added to the goal direction in the last update. */
+    /** Launch-on-the-move lead (deg, CCW+) added to the goal direction in the last update. */
     public double getLeadDeg() {
         return leadDeg;
     }

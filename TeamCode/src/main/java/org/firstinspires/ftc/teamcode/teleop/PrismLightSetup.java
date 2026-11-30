@@ -21,7 +21,7 @@ public class PrismLightSetup extends LinearOpMode {
     private static final String[] NAMES = {
             "0: Power on / idle (yellow snakes)", "1: Red alliance (red snakes)",
             "2: Blue alliance (blue snakes)", "3: Ball loaded, spinning up (purple snakes)",
-            "4: Ball loaded, at speed (green snakes)", "5: Shooting (police lights)"};
+            "4: Ball loaded, at speed (green snakes)", "5: Launching (police lights)"};
 
     @Override
     public void runOpMode() throws InterruptedException {

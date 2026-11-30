@@ -7,7 +7,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Live-tunable shooter values for Main 2026, editable in Panels > Configurables
+ * Live-tunable launcher values for Main 2026, editable in Panels > Configurables
  * (http://192.168.43.1:8001) while the OpMode runs. Defaults come from {@link Constants}.
  *
  * <p>Panels edits are static: they persist across OpMode runs until the Robot Controller app
@@ -18,8 +18,8 @@ import java.util.Map;
  * FLYWHEEL_RPM and UPTAKE_FEED_PERCENT here, so Panels and the gamepad stay in sync.
  */
 @Configurable
-public final class ShootTuning {
-    private ShootTuning() {
+public final class LaunchTuning {
+    private LaunchTuning() {
     }
 
     // ---- Flywheel ----
@@ -40,8 +40,8 @@ public final class ShootTuning {
     public static double UPTAKE_FEED_PERCENT = Constants.UPTAKE_DEFAULT_SPEED_PERCENT;
     /** Uptake speed (%) while loading a ball up to the beam. */
     public static double UPTAKE_LOAD_PERCENT = Constants.UPTAKE_LOAD_SPEED_PERCENT;
-    /** Intake power while the shoot sequence loads the next ball. */
-    public static double SHOOT_INTAKE_POWER = Constants.SHOOT_INTAKE_POWER;
+    /** Intake power while the launch sequence loads the next ball. */
+    public static double LAUNCH_INTAKE_POWER = Constants.LAUNCH_INTAKE_POWER;
 
     // ---- Shot detection and feed timing ----
     /** Shot = flywheel more than this below its setpoint (RPM). */
@@ -49,9 +49,9 @@ public final class ShootTuning {
     /** Shot detection re-arms within this of the setpoint (RPM). */
     public static double SHOT_REARM_RPM = Constants.SHOT_REARM_RPM;
     /** Feed the next ball once the flywheel is back within this below its setpoint (RPM). */
-    public static double SHOOT_READY_TOLERANCE_RPM = Constants.SHOOT_READY_TOLERANCE_RPM;
+    public static double LAUNCH_READY_TOLERANCE_RPM = Constants.LAUNCH_READY_TOLERANCE_RPM;
     /** First ball after the flywheel starts: feed only within this below setpoint (RPM). */
-    public static double FIRST_SHOT_READY_TOLERANCE_RPM = Constants.SHOOT_FIRST_READY_TOLERANCE_RPM;
+    public static double FIRST_SHOT_READY_TOLERANCE_RPM = Constants.LAUNCH_FIRST_READY_TOLERANCE_RPM;
     /** Extra wait (s) after the flywheel is ready before feeding. 0 = feed immediately. */
     public static double FEED_DELAY_AFTER_READY_SEC = 0.0;
     /**
@@ -59,13 +59,13 @@ public final class ShootTuning {
      * immediately.
      */
     public static double LOAD_DELAY_AFTER_SHOT_SEC = 0.0;
-    /** Shoot starts with a ball past the beam: reverse it to the beam first, then feed. */
-    public static boolean PRESTAGE_PENDING_BALL = Constants.SHOOT_PRESTAGE_PENDING_BALL;
+    /** Launch starts with a ball past the beam: reverse it to the beam first, then feed. */
+    public static boolean PRESTAGE_PENDING_BALL = Constants.LAUNCH_PRESTAGE_PENDING_BALL;
 
     // ---- Intake nudge (ball in the beam but not on the uptake rollers) ----
-    public static double NUDGE_DELAY_SEC = Constants.SHOOT_NUDGE_DELAY_SEC;
-    public static double NUDGE_PULSE_SEC = Constants.SHOOT_NUDGE_PULSE_SEC;
-    public static double NUDGE_INTAKE_POWER = Constants.SHOOT_NUDGE_INTAKE_POWER;
+    public static double NUDGE_DELAY_SEC = Constants.LAUNCH_NUDGE_DELAY_SEC;
+    public static double NUDGE_PULSE_SEC = Constants.LAUNCH_NUDGE_PULSE_SEC;
+    public static double NUDGE_INTAKE_POWER = Constants.LAUNCH_NUDGE_INTAKE_POWER;
 
     // ---- Stuck-ball recovery ----
     public static boolean STUCK_RECOVERY_ENABLED = Constants.UPTAKE_STUCK_RECOVERY_ENABLED;
@@ -78,7 +78,7 @@ public final class ShootTuning {
     public static double STUCK_PUSH_MAX_SEC = Constants.UPTAKE_STUCK_PUSH_MAX_SEC;
     public static int MAX_UNJAMS_PER_BALL = Constants.UPTAKE_MAX_UNJAMS_PER_BALL;
 
-    // ---- Intake jam-clear (ball stuck before the beam while loading during a shoot) ----
+    // ---- Intake jam-clear (ball stuck before the beam while loading during a launch) ----
     public static boolean INTAKE_UNJAM_ENABLED = Constants.INTAKE_UNJAM_ENABLED;
     /** Loading this long (s) with no ball at the beam = intake jam. */
     public static double INTAKE_JAM_TIMEOUT_SEC = Constants.INTAKE_JAM_TIMEOUT_SEC;
@@ -87,12 +87,12 @@ public final class ShootTuning {
     public static double INTAKE_UNJAM_REVERSE_SEC = Constants.INTAKE_UNJAM_REVERSE_SEC;
     public static int MAX_INTAKE_UNJAMS_PER_BALL = Constants.MAX_INTAKE_UNJAMS_PER_BALL;
 
-    // ---- Shoot on the move (turret lead) ----
-    public static boolean SOTM_ENABLED = Constants.SOTM_ENABLED;
+    // ---- Launch on the move (turret lead) ----
+    public static boolean LOTM_ENABLED = Constants.LOTM_ENABLED;
     /** Ball speed along the floor (in/s); lower = more lead. */
-    public static double SOTM_BALL_SPEED_IPS = Constants.SOTM_BALL_SPEED_IPS;
-    public static double SOTM_LEAD_GAIN = Constants.SOTM_LEAD_GAIN;
-    public static double SOTM_MAX_LEAD_DEG = Constants.SOTM_MAX_LEAD_DEG;
+    public static double LOTM_BALL_SPEED_IPS = Constants.LOTM_BALL_SPEED_IPS;
+    public static double LOTM_LEAD_GAIN = Constants.LOTM_LEAD_GAIN;
+    public static double LOTM_MAX_LEAD_DEG = Constants.LOTM_MAX_LEAD_DEG;
 
     /** Current values, in a fixed order (for logs and change detection). */
     public static Map<String, Double> values() {
@@ -106,10 +106,10 @@ public final class ShootTuning {
         m.put("NOMINAL_VOLTS", NOMINAL_VOLTS);
         m.put("UPTAKE_FEED_PERCENT", UPTAKE_FEED_PERCENT);
         m.put("UPTAKE_LOAD_PERCENT", UPTAKE_LOAD_PERCENT);
-        m.put("SHOOT_INTAKE_POWER", SHOOT_INTAKE_POWER);
+        m.put("LAUNCH_INTAKE_POWER", LAUNCH_INTAKE_POWER);
         m.put("SHOT_DROP_RPM", SHOT_DROP_RPM);
         m.put("SHOT_REARM_RPM", SHOT_REARM_RPM);
-        m.put("SHOOT_READY_TOLERANCE_RPM", SHOOT_READY_TOLERANCE_RPM);
+        m.put("LAUNCH_READY_TOLERANCE_RPM", LAUNCH_READY_TOLERANCE_RPM);
         m.put("FIRST_SHOT_READY_TOLERANCE_RPM", FIRST_SHOT_READY_TOLERANCE_RPM);
         m.put("FEED_DELAY_AFTER_READY_SEC", FEED_DELAY_AFTER_READY_SEC);
         m.put("LOAD_DELAY_AFTER_SHOT_SEC", LOAD_DELAY_AFTER_SHOT_SEC);
@@ -129,10 +129,10 @@ public final class ShootTuning {
         m.put("INTAKE_UNJAM_POWER", INTAKE_UNJAM_POWER);
         m.put("INTAKE_UNJAM_REVERSE_SEC", INTAKE_UNJAM_REVERSE_SEC);
         m.put("MAX_INTAKE_UNJAMS_PER_BALL", (double) MAX_INTAKE_UNJAMS_PER_BALL);
-        m.put("SOTM_ENABLED", SOTM_ENABLED ? 1.0 : 0.0);
-        m.put("SOTM_BALL_SPEED_IPS", SOTM_BALL_SPEED_IPS);
-        m.put("SOTM_LEAD_GAIN", SOTM_LEAD_GAIN);
-        m.put("SOTM_MAX_LEAD_DEG", SOTM_MAX_LEAD_DEG);
+        m.put("LOTM_ENABLED", LOTM_ENABLED ? 1.0 : 0.0);
+        m.put("LOTM_BALL_SPEED_IPS", LOTM_BALL_SPEED_IPS);
+        m.put("LOTM_LEAD_GAIN", LOTM_LEAD_GAIN);
+        m.put("LOTM_MAX_LEAD_DEG", LOTM_MAX_LEAD_DEG);
         return m;
     }
 
@@ -148,17 +148,17 @@ public final class ShootTuning {
         m.put("NOMINAL_VOLTS", Constants.FLYWHEEL_NOMINAL_VOLTS);
         m.put("UPTAKE_FEED_PERCENT", Constants.UPTAKE_DEFAULT_SPEED_PERCENT);
         m.put("UPTAKE_LOAD_PERCENT", Constants.UPTAKE_LOAD_SPEED_PERCENT);
-        m.put("SHOOT_INTAKE_POWER", Constants.SHOOT_INTAKE_POWER);
+        m.put("LAUNCH_INTAKE_POWER", Constants.LAUNCH_INTAKE_POWER);
         m.put("SHOT_DROP_RPM", Constants.SHOT_DROP_RPM);
         m.put("SHOT_REARM_RPM", Constants.SHOT_REARM_RPM);
-        m.put("SHOOT_READY_TOLERANCE_RPM", Constants.SHOOT_READY_TOLERANCE_RPM);
-        m.put("FIRST_SHOT_READY_TOLERANCE_RPM", Constants.SHOOT_FIRST_READY_TOLERANCE_RPM);
+        m.put("LAUNCH_READY_TOLERANCE_RPM", Constants.LAUNCH_READY_TOLERANCE_RPM);
+        m.put("FIRST_SHOT_READY_TOLERANCE_RPM", Constants.LAUNCH_FIRST_READY_TOLERANCE_RPM);
         m.put("FEED_DELAY_AFTER_READY_SEC", 0.0);
         m.put("LOAD_DELAY_AFTER_SHOT_SEC", 0.0);
-        m.put("PRESTAGE_PENDING_BALL", Constants.SHOOT_PRESTAGE_PENDING_BALL ? 1.0 : 0.0);
-        m.put("NUDGE_DELAY_SEC", Constants.SHOOT_NUDGE_DELAY_SEC);
-        m.put("NUDGE_PULSE_SEC", Constants.SHOOT_NUDGE_PULSE_SEC);
-        m.put("NUDGE_INTAKE_POWER", Constants.SHOOT_NUDGE_INTAKE_POWER);
+        m.put("PRESTAGE_PENDING_BALL", Constants.LAUNCH_PRESTAGE_PENDING_BALL ? 1.0 : 0.0);
+        m.put("NUDGE_DELAY_SEC", Constants.LAUNCH_NUDGE_DELAY_SEC);
+        m.put("NUDGE_PULSE_SEC", Constants.LAUNCH_NUDGE_PULSE_SEC);
+        m.put("NUDGE_INTAKE_POWER", Constants.LAUNCH_NUDGE_INTAKE_POWER);
         m.put("STUCK_RECOVERY_ENABLED", Constants.UPTAKE_STUCK_RECOVERY_ENABLED ? 1.0 : 0.0);
         m.put("STUCK_TIMEOUT_SEC", Constants.UPTAKE_STUCK_TIMEOUT_SEC);
         m.put("UNJAM_POWER", Constants.UPTAKE_UNJAM_POWER);
@@ -171,10 +171,10 @@ public final class ShootTuning {
         m.put("INTAKE_UNJAM_POWER", Constants.INTAKE_UNJAM_POWER);
         m.put("INTAKE_UNJAM_REVERSE_SEC", Constants.INTAKE_UNJAM_REVERSE_SEC);
         m.put("MAX_INTAKE_UNJAMS_PER_BALL", (double) Constants.MAX_INTAKE_UNJAMS_PER_BALL);
-        m.put("SOTM_ENABLED", Constants.SOTM_ENABLED ? 1.0 : 0.0);
-        m.put("SOTM_BALL_SPEED_IPS", Constants.SOTM_BALL_SPEED_IPS);
-        m.put("SOTM_LEAD_GAIN", Constants.SOTM_LEAD_GAIN);
-        m.put("SOTM_MAX_LEAD_DEG", Constants.SOTM_MAX_LEAD_DEG);
+        m.put("LOTM_ENABLED", Constants.LOTM_ENABLED ? 1.0 : 0.0);
+        m.put("LOTM_BALL_SPEED_IPS", Constants.LOTM_BALL_SPEED_IPS);
+        m.put("LOTM_LEAD_GAIN", Constants.LOTM_LEAD_GAIN);
+        m.put("LOTM_MAX_LEAD_DEG", Constants.LOTM_MAX_LEAD_DEG);
         return m;
     }
 

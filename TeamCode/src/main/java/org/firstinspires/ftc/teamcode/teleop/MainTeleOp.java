@@ -19,10 +19,10 @@ import org.firstinspires.ftc.teamcode.HeadingFusion;
 import org.firstinspires.ftc.teamcode.HeadingLog;
 import org.firstinspires.ftc.teamcode.HeadingMonitor;
 import org.firstinspires.ftc.teamcode.RobotHardware;
-import org.firstinspires.ftc.teamcode.ShootOnTheMove;
-import org.firstinspires.ftc.teamcode.ShootLog;
+import org.firstinspires.ftc.teamcode.LaunchOnTheMove;
+import org.firstinspires.ftc.teamcode.LaunchLog;
 import org.firstinspires.ftc.teamcode.LaunchSequence;
-import org.firstinspires.ftc.teamcode.ShootTuning;
+import org.firstinspires.ftc.teamcode.LaunchTuning;
 import org.firstinspires.ftc.teamcode.TurretTracker;
 
 import java.io.BufferedWriter;
@@ -30,6 +30,7 @@ import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -57,7 +58,7 @@ public class MainTeleOp extends LinearOpMode {
         // full detail and graphs (panels).
         TelemetryManager panels = PanelsTelemetry.INSTANCE.getTelemetry();
         BufferedWriter log = null;
-        ShootLog shootLog = null;
+        LaunchLog launchLog = null;
         try {
             // Continuing from autonomous (AutoHandoff): keep the Pinpoint's heading instead of
             // zeroing it, and start the turret and flower wedge where autonomous left them.
@@ -108,7 +109,7 @@ public class MainTeleOp extends LinearOpMode {
                     ? handoff.turretPosition : Constants.TURRET_HOLD_POSITION;
             robot.setTurretPosition(turretStart);
             TurretTracker turretTracker = new TurretTracker(turretStart);
-            ShootOnTheMove shootOnTheMove = new ShootOnTheMove();
+            LaunchOnTheMove launchOnTheMove = new LaunchOnTheMove();
 
             // INIT loop instead of waitForStart() so the lights, Limelight pipeline and the
             // telemetry follow allianceToggle and startPositionToggle until START.
@@ -132,24 +133,27 @@ public class MainTeleOp extends LinearOpMode {
             boolean dpadUpPreviouslyPressed = false;
             boolean dpadDownPreviouslyPressed = false;
             boolean flywheelOn = false;
-            // Flywheel RPM, flywheel PIDF, uptake speeds and all shoot-sequence timings live in
-            // ShootTuning (editable in Panels > Configurables; d-pad changes them too).
-            // Set when the flywheel is turned off; the shoot command (A) is ignored until A is
+            // Flywheel RPM, flywheel PIDF, uptake speeds and all launch-sequence timings live in
+            // LaunchTuning (editable in Panels > Configurables; d-pad changes them too).
+            // Set when the flywheel is turned off; the launch command (A) is ignored until A is
             // released.
-            boolean shootCancelled = false;
+            boolean launchCancelled = false;
             boolean yPreviouslyPressed = false;
             boolean back2PreviouslyPressed = false;
+            // Operator actions this loop, written to launch_events once the flywheel is read.
+            List<String[]> operatorEvents = new ArrayList<>();
+            int lastEmergencyDirection = 0;
             boolean dpadRightPreviouslyPressed = false;
             boolean dpadLeftPreviouslyPressed = false;
             LaunchSequence launchSequence = new LaunchSequence(robot.isBallAtUptake());
-            // Flywheel PIDF: robot.setFlywheelRpm() applies the ShootTuning gains (Panels edits
+            // Flywheel PIDF: robot.setFlywheelRpm() applies the LaunchTuning gains (Panels edits
             // included), compensated for battery voltage.
 
             // CSV logs in /sdcard/FIRST/data/: main_<time>.csv (every loop), plus
-            // shoot_events_<time>.csv and shots_<time>.csv (ShootLog: shoot-sequence steps and
+            // launch_events_<time>.csv and shots_<time>.csv (LaunchLog: launch-sequence steps and
             // per-shot timing).
             String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
-            shootLog = new ShootLog(AppUtil.ROBOT_DATA_DIR, stamp);
+            launchLog = new LaunchLog(AppUtil.ROBOT_DATA_DIR, stamp);
             String logPath;
             try {
                 File dir = AppUtil.ROBOT_DATA_DIR;
@@ -158,11 +162,12 @@ public class MainTeleOp extends LinearOpMode {
                 File file = new File(dir, "main_" + stamp + ".csv");
                 log = new BufferedWriter(new FileWriter(file));
                 log.write("t_s,loop_ms,beam_blocked,ball_pending,flywheel_on,setpoint_rpm,"
-                        + "actual_rpm,flywheel_ready,shots,shoot_held,shoot_state,uptake_status,"
+                        + "actual_rpm,flywheel_ready,shots,launch_held,launch_state,uptake_status,"
                         + "uptake_cmd,uptake_rpm,unjams,unjams_this_ball,intake_power,"
                         + "battery_v,heading_source,pinpoint_ok,pinpoint_deg,imu_deg,"
                         + "drive_heading_deg,vel_fwd_ips,vel_left_ips,goal_dist_in,"
-                        + "turret_state,turret_goal_deg,turret_lead_deg,turret_cmd_deg\n");
+                        + "turret_state,turret_goal_deg,turret_lead_deg,turret_cmd_deg,"
+                        + "x_in,y_in,target_visible,tx_deg,ll_age_ms,search_locked\n");
                 logPath = file.getAbsolutePath();
             } catch (IOException e) {
                 log = null;
@@ -207,6 +212,8 @@ public class MainTeleOp extends LinearOpMode {
                 if (gamepad1.left_stick_button && !leftStickPreviouslyPressed) {
                     speed = speed == Constants.DRIVE_FULL_SPEED
                             ? Constants.DRIVE_SLOW_SPEED : Constants.DRIVE_FULL_SPEED;
+                    operatorEvents.add(new String[]{"SPEED",
+                            (speed == Constants.DRIVE_FULL_SPEED ? "full" : "slow") + " (GP1 LS)"});
                 }
                 leftStickPreviouslyPressed = gamepad1.left_stick_button;
 
@@ -223,6 +230,8 @@ public class MainTeleOp extends LinearOpMode {
                                     Math.toDegrees(lastFusedHeading),
                                     Math.toDegrees(lastFusedHeading
                                             + robot.getHeadingOffsetRadians())));
+                    operatorEvents.add(new String[]{"HEADING_RESET", String.format(Locale.US,
+                            "GP1 START;heading_before_deg=%.1f", Math.toDegrees(lastFusedHeading))});
                     robot.resetHeading();
                     headingFusion.reset(0, imuYaw);
                     turretTracker.resetHeadingReference(); // the jump is not a robot turn
@@ -265,36 +274,45 @@ public class MainTeleOp extends LinearOpMode {
                 }
 
                 // Flywheel and turret tracking on/off (gamepad2): B toggles the flywheel, X toggles
-                // tracking. A ball at the uptake beam does not turn either on. Pressing A (shoot)
+                // tracking. A ball at the uptake beam does not turn either on. Pressing A (launch)
                 // turns the flywheel on if it is off; the sequence then waits for it to reach
-                // speed. Turning the flywheel off (B) also stops the uptake: the shoot command is
+                // speed. Turning the flywheel off (B) also stops the uptake: the launch command is
                 // cancelled until A is released (holding A does not turn it back on).
                 boolean ballPresent = robot.isBallAtUptake();
                 if (gamepad2.b && !bPreviouslyPressed) {
                     flywheelOn = !flywheelOn;
-                    if (!flywheelOn) shootCancelled = true;
+                    if (!flywheelOn) launchCancelled = true;
+                    operatorEvents.add(new String[]{"FLYWHEEL",
+                            (flywheelOn ? "on" : "off") + " (GP2 B)"});
                 }
                 bPreviouslyPressed = gamepad2.b;
-                if (gamepad2.a && !aPreviouslyPressed) flywheelOn = true;
+                if (gamepad2.a && !aPreviouslyPressed && !flywheelOn) {
+                    flywheelOn = true;
+                    operatorEvents.add(new String[]{"FLYWHEEL", "on (GP2 A)"});
+                }
                 aPreviouslyPressed = gamepad2.a;
-                if (gamepad2.x && !xPreviouslyPressed) turretTrackingOn = !turretTrackingOn;
+                if (gamepad2.x && !xPreviouslyPressed) {
+                    turretTrackingOn = !turretTrackingOn;
+                    operatorEvents.add(new String[]{"TRACKING",
+                            (turretTrackingOn ? "on" : "off") + " (GP2 X)"});
+                }
                 xPreviouslyPressed = gamepad2.x;
                 boolean turretAiming = turretTrackingOn;
 
-                // Flywheel setpoint (gamepad2): d-pad up/down adjusts ShootTuning.FLYWHEEL_RPM by
+                // Flywheel setpoint (gamepad2): d-pad up/down adjusts LaunchTuning.FLYWHEEL_RPM by
                 // FLYWHEEL_RPM_STEP (also editable in Panels). Commanded before the uptake so the
                 // uptake interlock sees this loop's flywheel command.
                 if (gamepad2.dpad_up && !dpadUpPreviouslyPressed) {
-                    ShootTuning.FLYWHEEL_RPM += Constants.FLYWHEEL_RPM_STEP;
+                    LaunchTuning.FLYWHEEL_RPM += Constants.FLYWHEEL_RPM_STEP;
                 }
                 dpadUpPreviouslyPressed = gamepad2.dpad_up;
                 if (gamepad2.dpad_down && !dpadDownPreviouslyPressed) {
-                    ShootTuning.FLYWHEEL_RPM -= Constants.FLYWHEEL_RPM_STEP;
+                    LaunchTuning.FLYWHEEL_RPM -= Constants.FLYWHEEL_RPM_STEP;
                 }
                 dpadDownPreviouslyPressed = gamepad2.dpad_down;
-                ShootTuning.FLYWHEEL_RPM = Math.max(0,
-                        Math.min(Constants.FLYWHEEL_MAX_RPM, ShootTuning.FLYWHEEL_RPM));
-                double flywheelSetpointRpm = ShootTuning.FLYWHEEL_RPM;
+                LaunchTuning.FLYWHEEL_RPM = Math.max(0,
+                        Math.min(Constants.FLYWHEEL_MAX_RPM, LaunchTuning.FLYWHEEL_RPM));
+                double flywheelSetpointRpm = LaunchTuning.FLYWHEEL_RPM;
                 // Also applies Panels gain edits and the battery-voltage compensation.
                 robot.setFlywheelRpm(flywheelOn ? flywheelSetpointRpm : 0);
                 double flywheelRpm = robot.getFlywheelRpm();
@@ -309,23 +327,24 @@ public class MainTeleOp extends LinearOpMode {
                 // stops sending data, the turret returns to the INIT (hold) position until it
                 // comes back. When not aiming, the turret holds and the tracker starts fresh.
                 LLResult vision = robot.getLatestLimelightResult();
-                // Shoot on the move: robot velocity (Pinpoint) and goal distance (Limelight),
+                // Launch on the move: robot velocity (Pinpoint) and goal distance (Limelight),
                 // updated every loop so the velocity is current when aiming starts.
                 double goalDistanceIn = RobotHardware.getTargetDistanceInches(vision,
                         robot.getSelectedVisionPipeline());
-                shootOnTheMove.update(pinpointOk, pose.getX(DistanceUnit.INCH),
+                launchOnTheMove.update(pinpointOk, pose.getX(DistanceUnit.INCH),
                         pose.getY(DistanceUnit.INCH), pinpointHeading, goalDistanceIn, dtSec);
-                turretTracker.setTranslation(shootOnTheMove.getForwardIps(),
-                        shootOnTheMove.getLeftIps(), shootOnTheMove.getDistanceIn());
+                turretTracker.setTranslation(launchOnTheMove.getForwardIps(),
+                        launchOnTheMove.getLeftIps(), launchOnTheMove.getDistanceIn());
+                boolean targetVisible = vision != null && vision.isValid()
+                        && vision.getPipelineIndex() == robot.getSelectedVisionPipeline()
+                        && vision.getStaleness() <= Constants.TURRET_MAX_VISION_AGE_MS;
+                double txDeg = targetVisible ? vision.getTx() : Double.NaN;
                 if (turretAiming && !TurretTracker.isLimelightReceiving(vision)) {
                     robot.setTurretPosition(turretTracker.limelightLost());
                 } else if (turretAiming) {
-                    boolean targetVisible = vision != null && vision.isValid()
-                            && vision.getPipelineIndex() == robot.getSelectedVisionPipeline()
-                            && vision.getStaleness() <= Constants.TURRET_MAX_VISION_AGE_MS;
                     double turretPosition = turretTracker.update(
                             headingValid ? heading : Double.NaN,
-                            targetVisible, targetVisible ? vision.getTx() : Double.NaN,
+                            targetVisible, txDeg,
                             vision.getControlHubTimeStampNanos(), // new frame detection
                             0, // no always-on manual override
                             -gamepad2.left_stick_x, // stick right = clockwise; locks out on target
@@ -341,44 +360,49 @@ public class MainTeleOp extends LinearOpMode {
                 int emergencyDirection = (gamepad2.right_bumper ? 1 : 0)
                         - (gamepad2.left_bumper ? 1 : 0);
                 boolean emergency = emergencyDirection != 0;
+                if (emergencyDirection != lastEmergencyDirection) {
+                    operatorEvents.add(new String[]{"EMERGENCY", emergencyDirection > 0
+                            ? "FWD (GP2 RB)" : emergencyDirection < 0 ? "REV (GP2 LB)" : "off"});
+                }
+                lastEmergencyDirection = emergencyDirection;
 
-                // Shoot command (gamepad2): hold A. The press turns the flywheel on (above); after
+                // Launch command (gamepad2): hold A. The press turns the flywheel on (above); after
                 // the flywheel is turned off with B, A is ignored until it is released.
-                if (!gamepad2.a) shootCancelled = false;
-                boolean shootHeld = gamepad2.a && !shootCancelled;
-                boolean shootActive = shootHeld && flywheelOn && !emergency;
+                if (!gamepad2.a) launchCancelled = false;
+                boolean launchHeld = gamepad2.a && !launchCancelled;
+                boolean launchActive = launchHeld && flywheelOn && !emergency;
 
                 // Driver intake (gamepad2): right trigger forward, left trigger reverse.
                 double driverIntakePower = gamepad2.right_trigger - gamepad2.left_trigger;
                 if (Math.abs(driverIntakePower) < Constants.TRIGGER_DEADBAND) driverIntakePower = 0;
 
                 // Uptake feed speed (gamepad2): d-pad right/left adjusts
-                // ShootTuning.UPTAKE_FEED_PERCENT by 5% (also editable in Panels). Loading uses
-                // the slower ShootTuning.UPTAKE_LOAD_PERCENT.
+                // LaunchTuning.UPTAKE_FEED_PERCENT by 5% (also editable in Panels). Loading uses
+                // the slower LaunchTuning.UPTAKE_LOAD_PERCENT.
                 if (gamepad2.dpad_right && !dpadRightPreviouslyPressed) {
-                    ShootTuning.UPTAKE_FEED_PERCENT += Constants.UPTAKE_SPEED_STEP_PERCENT;
+                    LaunchTuning.UPTAKE_FEED_PERCENT += Constants.UPTAKE_SPEED_STEP_PERCENT;
                 }
                 dpadRightPreviouslyPressed = gamepad2.dpad_right;
                 if (gamepad2.dpad_left && !dpadLeftPreviouslyPressed) {
-                    ShootTuning.UPTAKE_FEED_PERCENT -= Constants.UPTAKE_SPEED_STEP_PERCENT;
+                    LaunchTuning.UPTAKE_FEED_PERCENT -= Constants.UPTAKE_SPEED_STEP_PERCENT;
                 }
                 dpadLeftPreviouslyPressed = gamepad2.dpad_left;
-                ShootTuning.UPTAKE_FEED_PERCENT =
-                        Math.max(0, Math.min(100, ShootTuning.UPTAKE_FEED_PERCENT));
-                double uptakeSpeedPercent = ShootTuning.UPTAKE_FEED_PERCENT;
+                LaunchTuning.UPTAKE_FEED_PERCENT =
+                        Math.max(0, Math.min(100, LaunchTuning.UPTAKE_FEED_PERCENT));
+                double uptakeSpeedPercent = LaunchTuning.UPTAKE_FEED_PERCENT;
                 double uptakeTargetRpm = Constants.UPTAKE_MAX_RPM * uptakeSpeedPercent / 100.0;
                 double uptakeLoadRpm = Constants.UPTAKE_MAX_RPM
-                        * Math.max(0, Math.min(100, ShootTuning.UPTAKE_LOAD_PERCENT)) / 100.0;
+                        * Math.max(0, Math.min(100, LaunchTuning.UPTAKE_LOAD_PERCENT)) / 100.0;
 
-                // Loading and shooting (LaunchSequence):
+                // Loading and launching (LaunchSequence):
                 // - RT intake runs the uptake too until a ball reaches the beam; the uptake then
                 //   waits there while the intake keeps following RT.
                 // - Holding A (flywheel on) feeds one ball at a time: wait for the flywheel to
                 //   recover, feed with the intake stopped until the shot, then intake + uptake
                 //   until the next ball reaches the beam, and repeat.
                 // - A stuck ball (no shot) is reversed until it is back at the beam, then pushed
-                //   at 100% until it shoots.
-                LaunchSequence.State shootState = launchSequence.update(ballPresent, shootActive,
+                //   at 100% until it launches.
+                LaunchSequence.State launchState = launchSequence.update(ballPresent, launchActive,
                         driverIntakePower > 0 && !emergency,
                         flywheelOn ? flywheelSetpointRpm : 0, flywheelRpm, dtSec);
                 // Emergency reverse pushes balls back out; forget any ball in the uptake.
@@ -394,18 +418,18 @@ public class MainTeleOp extends LinearOpMode {
                     uptakeCmd = emergencyDirection;
                     uptakeStatus = emergencyDirection > 0 ? "EMERGENCY FWD" : "EMERGENCY REV";
                 } else {
-                    switch (shootState) {
+                    switch (launchState) {
                         case LOADING:
                             // Staging up to the beam only, so the flywheel interlock is bypassed.
-                            // Slow (ShootTuning.UPTAKE_LOAD_PERCENT) so the ball stops at the beam.
+                            // Slow (LaunchTuning.UPTAKE_LOAD_PERCENT) so the ball stops at the beam.
                             robot.setUptakeLoadRpm(uptakeLoadRpm);
                             uptakeCmd = uptakeLoadRpm;
-                            // While shooting, a ball that doesn't reach the beam in time gets a
+                            // While launching, a ball that doesn't reach the beam in time gets a
                             // short intake reverse to free it (LaunchSequence intake jam-clear).
-                            intakePower = !shootActive ? driverIntakePower
+                            intakePower = !launchActive ? driverIntakePower
                                     : launchSequence.isIntakeReversing()
-                                    ? ShootTuning.INTAKE_UNJAM_POWER
-                                    : ShootTuning.SHOOT_INTAKE_POWER;
+                                    ? LaunchTuning.INTAKE_UNJAM_POWER
+                                    : LaunchTuning.LAUNCH_INTAKE_POWER;
                             uptakeStatus = launchSequence.isIntakeReversing()
                                     ? "LOADING (INTAKE UNJAM)" : "LOADING";
                             break;
@@ -415,7 +439,7 @@ public class MainTeleOp extends LinearOpMode {
                             // Intake off, except short pulses that push a ball still sitting in
                             // the beam onto the uptake rollers.
                             intakePower = launchSequence.isIntakeNudging()
-                                    ? ShootTuning.NUDGE_INTAKE_POWER : 0;
+                                    ? LaunchTuning.NUDGE_INTAKE_POWER : 0;
                             uptakeStatus = !uptakeForwardAllowed ? "FEEDING (BLOCKED)"
                                     : launchSequence.isIntakeNudging() ? "FEEDING (NUDGE)"
                                     : "FEEDING";
@@ -427,18 +451,18 @@ public class MainTeleOp extends LinearOpMode {
                             uptakeStatus = "SETTLING AFTER SHOT";
                             break;
                         case REVERSING:
-                            robot.setUptakePower(ShootTuning.UNJAM_POWER);
-                            uptakeCmd = ShootTuning.UNJAM_POWER;
+                            robot.setUptakePower(LaunchTuning.UNJAM_POWER);
+                            uptakeCmd = LaunchTuning.UNJAM_POWER;
                             intakePower = 0;
                             uptakeStatus = launchSequence.isPrestaging()
                                     ? "PRE-STAGE - REVERSING TO BEAM" : "STUCK - REVERSING";
                             break;
                         case PUSHING:
-                            robot.setUptakePower(ShootTuning.STUCK_PUSH_POWER);
+                            robot.setUptakePower(LaunchTuning.STUCK_PUSH_POWER);
                             uptakeCmd = uptakeForwardAllowed
-                                    ? ShootTuning.STUCK_PUSH_POWER : 0;
+                                    ? LaunchTuning.STUCK_PUSH_POWER : 0;
                             intakePower = launchSequence.isIntakeNudging()
-                                    ? ShootTuning.NUDGE_INTAKE_POWER : 0;
+                                    ? LaunchTuning.NUDGE_INTAKE_POWER : 0;
                             uptakeStatus = launchSequence.isIntakeNudging()
                                     ? "STUCK - PUSHING 100% (NUDGE)" : "STUCK - PUSHING 100%";
                             break;
@@ -460,14 +484,24 @@ public class MainTeleOp extends LinearOpMode {
                             robot.setUptakePower(0);
                             uptakeCmd = 0;
                             intakePower = driverIntakePower;
-                            uptakeStatus = shootState == LaunchSequence.State.HOLDING
+                            uptakeStatus = launchState == LaunchSequence.State.HOLDING
                                     ? "BALL READY" : "OFF";
                             break;
                     }
                 }
                 robot.setIntakePower(intakePower);
                 double uptakeRpm = robot.getUptakeRpm();
-                shootLog.update(nowSec, launchSequence, shootState, shootActive, ballPresent,
+                double xIn = pose.getX(DistanceUnit.INCH);
+                double yIn = pose.getY(DistanceUnit.INCH);
+                double driveHeadingDeg = headingValid
+                        ? AngleUnit.normalizeDegrees(Math.toDegrees(heading)) : Double.NaN;
+                launchLog.setAimContext(goalDistanceIn, targetVisible, txDeg,
+                        turretAiming ? String.valueOf(turretTracker.getState()) : "OFF",
+                        turretTracker.getAimAngleDeg(), turretTracker.getLeadDeg(),
+                        turretTracker.getCommandedAngleDeg(), LaunchTuning.LOTM_ENABLED,
+                        launchOnTheMove.getForwardIps(), launchOnTheMove.getLeftIps(), xIn, yIn,
+                        driveHeadingDeg);
+                launchLog.update(nowSec, launchSequence, launchState, launchActive, ballPresent,
                         flywheelOn ? flywheelSetpointRpm : 0, flywheelRpm, uptakeRpm,
                         intakePower, volts, robot.getFlywheelPidfScale());
 
@@ -475,16 +509,26 @@ public class MainTeleOp extends LinearOpMode {
                 if (gamepad2.y && !yPreviouslyPressed) {
                     wedgeUp = !wedgeUp;
                     robot.setFlowerWedgeUp(wedgeUp);
+                    operatorEvents.add(new String[]{"WEDGE", (wedgeUp ? "UP" : "DOWN") + " (GP2 Y)"});
                 }
                 yPreviouslyPressed = gamepad2.y;
 
-                // Shoot on the move (gamepad2 BACK): toggles the turret lead / sideways-motion
-                // tracking. Flips ShootTuning.SOTM_ENABLED, so Panels shows the same state.
+                // Launch on the move (gamepad2 BACK): toggles the turret lead / sideways-motion
+                // tracking. Flips LaunchTuning.LOTM_ENABLED, so Panels shows the same state.
                 // (Not START: START + A/B on the Driver Station reassigns the gamepad.)
                 if (gamepad2.back && !back2PreviouslyPressed) {
-                    ShootTuning.SOTM_ENABLED = !ShootTuning.SOTM_ENABLED;
+                    LaunchTuning.LOTM_ENABLED = !LaunchTuning.LOTM_ENABLED;
+                    operatorEvents.add(new String[]{"LOTM",
+                            (LaunchTuning.LOTM_ENABLED ? "on" : "off") + " (GP2 BACK)"});
                 }
                 back2PreviouslyPressed = gamepad2.back;
+
+                // Operator actions to launch_events (event, detail), with this loop's flywheel.
+                for (String[] e : operatorEvents) {
+                    launchLog.note(nowSec, e[0], e[1], flywheelOn ? flywheelSetpointRpm : 0,
+                            flywheelRpm);
+                }
+                operatorEvents.clear();
 
                 // ---- Log (flushed about once a second) ----
                 if (log != null) {
@@ -496,7 +540,7 @@ public class MainTeleOp extends LinearOpMode {
                                 launchSequence.isBallPending() ? 1 : 0, flywheelOn ? 1 : 0,
                                 flywheelOn ? flywheelSetpointRpm : 0, flywheelRpm,
                                 launchSequence.isFlywheelReady() ? 1 : 0,
-                                launchSequence.getShots(), shootHeld ? 1 : 0, shootState,
+                                launchSequence.getShots(), launchHeld ? 1 : 0, launchState,
                                 uptakeStatus.replace(' ', '_'), uptakeCmd, uptakeRpm,
                                 launchSequence.getUnjams(), launchSequence.getUnjamsThisBall(),
                                 intakePower, volts)
@@ -505,12 +549,16 @@ public class MainTeleOp extends LinearOpMode {
                                 Math.toDegrees(pinpointHeading), Math.toDegrees(imuYaw),
                                 headingValid ? AngleUnit.normalizeDegrees(Math.toDegrees(heading))
                                         : Double.NaN)
-                                + String.format(Locale.US, ",%.1f,%.1f,%.1f,%s,%.1f,%.2f,%.1f\n",
-                                shootOnTheMove.getForwardIps(), shootOnTheMove.getLeftIps(),
-                                shootOnTheMove.getDistanceIn(),
+                                + String.format(Locale.US, ",%.1f,%.1f,%.1f,%s,%.1f,%.2f,%.1f",
+                                launchOnTheMove.getForwardIps(), launchOnTheMove.getLeftIps(),
+                                launchOnTheMove.getDistanceIn(),
                                 turretAiming ? turretTracker.getState() : "OFF",
                                 turretTracker.getAimAngleDeg(), turretTracker.getLeadDeg(),
-                                turretTracker.getCommandedAngleDeg()));
+                                turretTracker.getCommandedAngleDeg())
+                                + String.format(Locale.US, ",%.1f,%.1f,%d,%.2f,%s,%d\n",
+                                xIn, yIn, targetVisible ? 1 : 0, txDeg,
+                                vision != null ? String.valueOf(vision.getStaleness()) : "",
+                                turretAiming && turretTracker.isSearchLocked() ? 1 : 0));
                         if (nowSec - lastFlushSec > 1.0) {
                             log.flush();
                             lastFlushSec = nowSec;
@@ -521,27 +569,27 @@ public class MainTeleOp extends LinearOpMode {
                     }
                 }
 
-                // Lights: police lights while the shoot command runs (A held, flywheel on);
+                // Lights: police lights while the launch command runs (A held, flywheel on);
                 // otherwise alliance color, or purple/green snakes with a ball loaded.
-                robot.lights.update(robot.isRedAlliance(), shootActive, ballPresent, flywheelOn,
+                robot.lights.update(robot.isRedAlliance(), launchActive, ballPresent, flywheelOn,
                         flywheelSetpointRpm, flywheelRpm);
                 double targetDistanceIn = RobotHardware.getTargetDistanceInches(vision,
                         robot.getSelectedVisionPipeline());
 
                 // ---- Driver Station: alerts (only when they apply), then a short status ----
-                if (shootState == LaunchSequence.State.STUCK) {
+                if (launchState == LaunchSequence.State.STUCK) {
                     telemetry.addLine("!! BALL STUCK - release A or hold LB");
                 }
-                if (gamepad2.a && shootCancelled) {
-                    telemetry.addLine("!! Shoot cancelled (flywheel off) - release A");
+                if (gamepad2.a && launchCancelled) {
+                    telemetry.addLine("!! Launch cancelled (flywheel off) - release A");
                 }
                 if (emergency) {
                     telemetry.addLine("!! EMERGENCY " + (emergencyDirection > 0 ? "FWD" : "REV"));
                 }
-                if (log == null || shootLog.getError() != null) {
+                if (log == null || launchLog.getError() != null) {
                     telemetry.addLine("!! Log not recording");
                 }
-                String tuned = ShootTuning.changedFromDefaults();
+                String tuned = LaunchTuning.changedFromDefaults();
                 if (!tuned.isEmpty()) telemetry.addLine("!! Panels tuning active: " + tuned);
                 telemetry.addData("Flywheel", flywheelOn ? "ON" : "OFF");
                 telemetry.addData("Setpoint (RPM)", "%.0f", flywheelSetpointRpm);
@@ -553,8 +601,8 @@ public class MainTeleOp extends LinearOpMode {
                     telemetry.addData("Turret search (GP2 LS)",
                             turretTracker.isSearchLocked() ? "LOCKED (target)" : "available");
                 }
-                telemetry.addData("Shoot on move (GP2 BACK)",
-                        ShootTuning.SOTM_ENABLED ? "ON" : "OFF");
+                telemetry.addData("Launch on move (GP2 BACK)",
+                        LaunchTuning.LOTM_ENABLED ? "ON" : "OFF");
                 telemetry.update();
 
                 // ---- Panels: full detail; plain numbers so they can be graphed ----
@@ -568,12 +616,12 @@ public class MainTeleOp extends LinearOpMode {
                         "P %.2f I %.2f D %.2f F %.2f (x%.3f battery)", pidf.p, pidf.i, pidf.d,
                         pidf.f, robot.getFlywheelPidfScale()));
                 panels.addData("Target distance (in)", targetDistanceIn);
-                panels.addData("Shoot active", shootActive ? 1.0 : 0.0);
-                panels.addData("Shoot state", String.valueOf(shootState));
+                panels.addData("Launch active", launchActive ? 1.0 : 0.0);
+                panels.addData("Launch state", String.valueOf(launchState));
                 panels.addData("Uptake status", uptakeStatus);
                 panels.addData("Uptake setpoint (RPM)", (double) Math.round(
-                        shootState == LaunchSequence.State.LOADING
-                                || shootState == LaunchSequence.State.FEEDING
+                        launchState == LaunchSequence.State.LOADING
+                                || launchState == LaunchSequence.State.FEEDING
                                 ? uptakeCmd : 0));
                 panels.addData("Uptake actual (RPM)", (double) Math.round(uptakeRpm));
                 panels.addData("Uptake speed (%)", uptakeSpeedPercent);
@@ -587,19 +635,19 @@ public class MainTeleOp extends LinearOpMode {
                 panels.addData("Intake nudging", launchSequence.isIntakeNudging() ? 1.0 : 0.0);
                 panels.addData("Intake nudges", launchSequence.getNudges());
                 panels.addData("Intake unjams", launchSequence.getIntakeUnjams());
-                // Shot timing (ShootLog): graph these while tuning.
+                // Shot timing (LaunchLog): graph these while tuning.
                 panels.addData("Flywheel underspeed (RPM)",
                         flywheelOn ? flywheelSetpointRpm - flywheelRpm : 0.0);
                 panels.addData("Flywheel ready", launchSequence.isFlywheelReady() ? 1.0 : 0.0);
-                panels.addData("Burst shots", shootLog.getBurstShots());
-                panels.addData("Burst elapsed (s)", shootLog.getBurstElapsedSec(nowSec));
-                panels.addData("Last shot interval (s)", shootLog.getLastIntervalSec());
-                panels.addData("Last feed-to-shot (s)", shootLog.getLastFeedToShotSec());
-                panels.addData("Last recovery (s)", shootLog.getLastRecoverySec());
-                panels.addData("Last load next (s)", shootLog.getLastLoadSec());
-                panels.addData("Last RPM at contact", shootLog.getLastContactRpm());
-                panels.addData("Last min RPM", shootLog.getLastMinRpm());
-                panels.addData("Last burst", shootLog.getLastBurstSummary());
+                panels.addData("Burst shots", launchLog.getBurstShots());
+                panels.addData("Burst elapsed (s)", launchLog.getBurstElapsedSec(nowSec));
+                panels.addData("Last shot interval (s)", launchLog.getLastIntervalSec());
+                panels.addData("Last feed-to-shot (s)", launchLog.getLastFeedToShotSec());
+                panels.addData("Last recovery (s)", launchLog.getLastRecoverySec());
+                panels.addData("Last load next (s)", launchLog.getLastLoadSec());
+                panels.addData("Last RPM at contact", launchLog.getLastContactRpm());
+                panels.addData("Last min RPM", launchLog.getLastMinRpm());
+                panels.addData("Last burst", launchLog.getLastBurstSummary());
                 panels.addData("Panels tuning changed", tuned.isEmpty() ? "none" : tuned);
                 panels.addData("Intake power", intakePower);
                 panels.addData("Lights", String.valueOf(robot.lights.getState()));
@@ -623,11 +671,11 @@ public class MainTeleOp extends LinearOpMode {
                 panels.addData("Turret position", robot.getTurretPosition());
                 panels.addData("Turret search locked", turretTracker.isSearchLocked());
                 panels.addData("Turret angle cmd (deg)", turretTracker.getCommandedAngleDeg());
-                panels.addData("SOTM lead (deg)", turretTracker.getLeadDeg());
-                panels.addData("SOTM velocity fwd/left (in/s)", String.format(Locale.US,
-                        "%.0f / %.0f", shootOnTheMove.getForwardIps(),
-                        shootOnTheMove.getLeftIps()));
-                panels.addData("SOTM goal distance (in)", shootOnTheMove.getDistanceIn());
+                panels.addData("LOTM lead (deg)", turretTracker.getLeadDeg());
+                panels.addData("LOTM velocity fwd/left (in/s)", String.format(Locale.US,
+                        "%.0f / %.0f", launchOnTheMove.getForwardIps(),
+                        launchOnTheMove.getLeftIps()));
+                panels.addData("LOTM goal distance (in)", launchOnTheMove.getDistanceIn());
                 addPanelsVision(panels, vision);
                 panels.addData("Battery (V)", volts);
                 panels.addData("Battery filtered (V)", robot.getFilteredBatteryVolts());
@@ -650,7 +698,7 @@ public class MainTeleOp extends LinearOpMode {
                                 headingMonitor.getLossSummary() + ";"
                                         + robot.getPinpointDiagnostics());
                         HeadingLog.close();
-                        if (shootLog != null) shootLog.close();
+                        if (launchLog != null) launchLog.close();
                         if (log != null) {
                             try {
                                 log.close();
@@ -675,7 +723,7 @@ public class MainTeleOp extends LinearOpMode {
                     handoff.turretPosition, handoff.flowerWedgeUp ? "UP" : "DOWN"));
         }
         telemetry.addLine("Back to wall, front facing left. Keep still.");
-        String tuned = ShootTuning.changedFromDefaults();
+        String tuned = LaunchTuning.changedFromDefaults();
         if (!tuned.isEmpty()) telemetry.addLine("!! Panels tuning active: " + tuned);
     }
 

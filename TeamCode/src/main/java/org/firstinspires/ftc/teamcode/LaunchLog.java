@@ -8,38 +8,40 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Shoot-sequence logging for tuning. Call {@link #update} once per loop after
+ * Launch-sequence logging for tuning. Call {@link #update} once per loop after
  * {@link LaunchSequence#update}. Writes two CSV files to /sdcard/FIRST/data/:
  *
  * <ul>
- *   <li><b>shoot_events_&lt;time&gt;.csv</b>: one row per step - BURST_START/BURST_END (shoot
+ *   <li><b>launch_events_&lt;time&gt;.csv</b>: one row per step - BURST_START/BURST_END (launch
  *       pressed/released), STATE changes, BEAM_BLOCKED/BEAM_CLEAR, SHOT, READY (flywheel
  *       recovered), NUDGE, UNJAM, INTAKE_UNJAM, PARAM (a Panels value changed). Starts with a PARAMS row
- *       holding every ShootTuning value. Autonomous launches (AutoLauncher) add LAUNCH_START,
+ *       holding every LaunchTuning value. Autonomous launches (AutoLauncher) add LAUNCH_START,
  *       SWING_DONE, TURRET, AIMED, WAIT_NEXT_BALL, NEXT_BALL and LAUNCH_END/LAUNCH_ABORT rows
  *       ({@link #note}); each launch is its own burst ({@link #endBurst}).
  *   <li><b>shots_&lt;time&gt;.csv</b>: one row per detected shot with the timing of each phase:
  *       wait (ball ready, flywheel not), feed start -&gt; ball leaves beam, beam -&gt; shot,
  *       interval since the previous shot, flywheel RPM at feed, lowest RPM and recovery time
  *       after the shot, and time to load the next ball to the beam. Plus the tuning values in
- *       use, so runs with different settings can be compared.
+ *       use, so runs with different settings can be compared, and the aim at the shot (goal
+ *       distance, Limelight tx, turret, robot pose and velocity) from {@link #setAimContext}
+ *       (blank if it is never called, e.g. in autonomous).
  * </ul>
  *
- * <p>A "burst" is one press-and-hold of the shoot command. Burst time = shoot pressed until
+ * <p>A "burst" is one press-and-hold of the launch command. Burst time = launch pressed until
  * the last shot of the burst.
  */
-public class ShootLog {
+public class LaunchLog {
     private BufferedWriter events;
     private BufferedWriter shotsOut;
     private String error = null;
     private double lastFlushSec = 0;
 
-    private boolean wasShootActive = false;
+    private boolean wasLaunchActive = false;
     private LaunchSequence.State prevState = null;
     private boolean prevBeam = false;
     private boolean prevReady = false;
     private boolean prevNudging = false;
-    private Map<String, Double> lastParams = ShootTuning.values();
+    private Map<String, Double> lastParams = LaunchTuning.values();
 
     // Burst.
     private int burst = 0;
@@ -75,6 +77,11 @@ public class ShootLog {
     private int shotNudges;
     private int shotUnjams;
     private String shotParams;
+    private String shotAim;
+    /** Empty aim columns, used until {@link #setAimContext} is called. */
+    private static final String NO_AIM = ",,,,,,,,,,,,,";
+    /** This loop's aim columns (leading comma), from setAimContext. */
+    private String aimContext = NO_AIM;
 
     /**
      * RPM at contact = highest flywheel reading in this window (s) before the shot is detected,
@@ -97,12 +104,12 @@ public class ShootLog {
     private String lastBurstSummary = "none yet";
 
     /** @param dir log directory; @param stamp time stamp for the file names */
-    public ShootLog(File dir, String stamp) {
+    public LaunchLog(File dir, String stamp) {
         try {
             //noinspection ResultOfMethodCallIgnored
             dir.mkdirs();
             events = new BufferedWriter(new FileWriter(
-                    new File(dir, "shoot_events_" + stamp + ".csv")));
+                    new File(dir, "launch_events_" + stamp + ".csv")));
             events.write("t_s,event,burst,ball,state,detail,setpoint_rpm,actual_rpm,"
                     + "underspeed_rpm,uptake_rpm,intake_power,battery_v\n");
             shotsOut = new BufferedWriter(new FileWriter(new File(dir, "shots_" + stamp + ".csv")));
@@ -111,13 +118,44 @@ public class ShootLog {
                     + "rpm_at_feed,rpm_at_contact,contact_underspeed_rpm,min_rpm,max_drop_rpm,"
                     + "recovery_s,load_next_s,nudges,unjams,"
                     + "feed_pct,ready_tol_rpm,feed_delay_s,load_delay_s,load_pct,"
-                    + "pidf,battery_v,pidf_scale\n");
-            event(0, "PARAMS", "", ShootTuning.snapshot(), 0, 0, 0, 0, 0, Double.NaN);
+                    + "pidf,battery_v,pidf_scale,"
+                    + "goal_dist_in,target_visible,tx_deg,turret_state,turret_goal_deg,"
+                    + "turret_lead_deg,turret_cmd_deg,lotm_on,vel_fwd_ips,vel_left_ips,"
+                    + "x_in,y_in,heading_deg\n");
+            event(0, "PARAMS", "", LaunchTuning.snapshot(), 0, 0, 0, 0, 0, Double.NaN);
         } catch (IOException e) {
             error = e.getMessage();
             events = null;
             shotsOut = null;
         }
+    }
+
+    /**
+     * Aim at this loop, written into the row of a shot detected in the next {@link #update}.
+     * Call once per loop before update.
+     *
+     * @param goalDistIn    Limelight goal distance (in), NaN if no target
+     * @param targetVisible a valid, fresh target from the selected pipeline
+     * @param txDeg         Limelight tx (deg), NaN if no target
+     * @param turretState   TurretTracker state, or "OFF" when tracking is off
+     * @param goalDeg       turret goal-direction estimate (deg, CCW+, robot frame)
+     * @param leadDeg       launch-on-the-move lead (deg)
+     * @param cmdDeg        commanded turret angle (deg)
+     * @param lotmOn        launch on the move enabled
+     * @param velFwdIps     robot velocity forward (in/s)
+     * @param velLeftIps    robot velocity left (in/s)
+     * @param xIn           Pinpoint X (in)
+     * @param yIn           Pinpoint Y (in)
+     * @param headingDeg    field-centric drive heading (deg), NaN if none
+     */
+    public void setAimContext(double goalDistIn, boolean targetVisible, double txDeg,
+                              String turretState, double goalDeg, double leadDeg, double cmdDeg,
+                              boolean lotmOn, double velFwdIps, double velLeftIps, double xIn,
+                              double yIn, double headingDeg) {
+        aimContext = String.format(Locale.US,
+                ",%.1f,%d,%.2f,%s,%.1f,%.2f,%.1f,%d,%.1f,%.1f,%.1f,%.1f,%.1f",
+                goalDistIn, targetVisible ? 1 : 0, txDeg, turretState, goalDeg, leadDeg, cmdDeg,
+                lotmOn ? 1 : 0, velFwdIps, velLeftIps, xIn, yIn, headingDeg);
     }
 
     /**
@@ -128,20 +166,20 @@ public class ShootLog {
      * @param pidfScale   flywheel PIDF battery-compensation multiplier in use
      */
     public void update(double nowSec, LaunchSequence seq, LaunchSequence.State state,
-                       boolean shootActive, boolean beamBlocked, double setpointRpm,
+                       boolean launchActive, boolean beamBlocked, double setpointRpm,
                        double actualRpm, double uptakeRpm, double intakePower, double volts,
                        double pidfScale) {
         double underspeed = setpointRpm > 0 ? setpointRpm - actualRpm : 0;
         String st = String.valueOf(state);
 
         // Panels value changes.
-        Map<String, Double> params = ShootTuning.values();
+        Map<String, Double> params = LaunchTuning.values();
         StringBuilder changed = new StringBuilder();
         for (Map.Entry<String, Double> e : params.entrySet()) {
             Double old = lastParams.get(e.getKey());
             if (old == null || Math.abs(old - e.getValue()) > 1e-9) {
                 if (changed.length() > 0) changed.append(';');
-                changed.append(e.getKey()).append('=').append(ShootTuning.format(e.getValue()));
+                changed.append(e.getKey()).append('=').append(LaunchTuning.format(e.getValue()));
             }
         }
         lastParams = params;
@@ -151,7 +189,7 @@ public class ShootLog {
         }
 
         // Burst start / end.
-        if (shootActive && !wasShootActive) {
+        if (launchActive && !wasLaunchActive) {
             burst++;
             burstStartSec = nowSec;
             burstShots = 0;
@@ -163,12 +201,12 @@ public class ShootLog {
             event(nowSec, "BURST_START", st, "", setpointRpm, actualRpm, underspeed,
                     uptakeRpm, intakePower, volts);
         }
-        if (!shootActive && wasShootActive) {
+        if (!launchActive && wasLaunchActive) {
             writeBurstEnd(nowSec, st, setpointRpm, actualRpm, underspeed, uptakeRpm,
                     intakePower, volts);
         }
-        wasShootActive = shootActive;
-        if (shootActive && !Double.isNaN(burstMinRpm)) {
+        wasLaunchActive = launchActive;
+        if (launchActive && !Double.isNaN(burstMinRpm)) {
             burstMinRpm = Math.min(burstMinRpm, actualRpm);
         }
 
@@ -217,7 +255,7 @@ public class ShootLog {
         prevNudging = nudging;
 
         if (seq.didPrestageStartThisLoop()) {
-            event(nowSec, "PRESTAGE", st, "ball past beam at shoot start", setpointRpm,
+            event(nowSec, "PRESTAGE", st, "ball past beam at launch start", setpointRpm,
                     actualRpm, underspeed, uptakeRpm, intakePower, volts);
         }
         if (seq.didUnjamStartThisLoop()) {
@@ -239,15 +277,15 @@ public class ShootLog {
             event(nowSec, "SHOT", st, String.format(Locale.US, "#%d;contact_rpm=%.0f",
                             seq.getShots(), shotRpmAtContact), setpointRpm, actualRpm, underspeed,
                     uptakeRpm, intakePower, volts);
-            if (shootActive) burstShots++;
+            if (launchActive) burstShots++;
             shotOpen = true;
-            shotBall = shootActive ? burstShots : 0; // 0 = shot outside a burst
+            shotBall = launchActive ? burstShots : 0; // 0 = shot outside a burst
             shotSec = nowSec;
-            shotSinceBurstSec = shootActive ? nowSec - burstStartSec : Double.NaN;
-            shotIntervalSec = !shootActive ? Double.NaN
+            shotSinceBurstSec = launchActive ? nowSec - burstStartSec : Double.NaN;
+            shotIntervalSec = !launchActive ? Double.NaN
                     : Double.isNaN(burstLastShotSec) ? nowSec - burstStartSec
                     : nowSec - burstLastShotSec;
-            if (shootActive) burstLastShotSec = nowSec;
+            if (launchActive) burstLastShotSec = nowSec;
             shotWaitSec = Double.isNaN(waitStartSec) ? 0
                     : (Double.isNaN(feedStartSec) ? nowSec : feedStartSec) - waitStartSec;
             shotFeedToClearSec = clearSec - feedStartSec;
@@ -260,17 +298,18 @@ public class ShootLog {
             shotNextStagedSec = beamBlocked ? nowSec : Double.NaN;
             shotNudges = Double.isNaN(feedStartSec) ? 0 : seq.getNudges() - nudgesAtStart;
             shotUnjams = Double.isNaN(feedStartSec) ? 0 : seq.getUnjams() - unjamsAtStart;
-            // pidf = the ShootTuning (base) gains; the hub runs them times pidf_scale.
+            // pidf = the LaunchTuning (base) gains; the hub runs them times pidf_scale.
             shotParams = String.format(Locale.US, "%s,%s,%s,%s,%s,P%s I%s D%s F%s,%.2f,%.3f",
-                    ShootTuning.format(ShootTuning.UPTAKE_FEED_PERCENT),
-                    ShootTuning.format(ShootTuning.SHOOT_READY_TOLERANCE_RPM),
-                    ShootTuning.format(ShootTuning.FEED_DELAY_AFTER_READY_SEC),
-                    ShootTuning.format(ShootTuning.LOAD_DELAY_AFTER_SHOT_SEC),
-                    ShootTuning.format(ShootTuning.UPTAKE_LOAD_PERCENT),
-                    ShootTuning.format(ShootTuning.FLYWHEEL_P),
-                    ShootTuning.format(ShootTuning.FLYWHEEL_I),
-                    ShootTuning.format(ShootTuning.FLYWHEEL_D),
-                    ShootTuning.format(ShootTuning.FLYWHEEL_F), volts, pidfScale);
+                    LaunchTuning.format(LaunchTuning.UPTAKE_FEED_PERCENT),
+                    LaunchTuning.format(LaunchTuning.LAUNCH_READY_TOLERANCE_RPM),
+                    LaunchTuning.format(LaunchTuning.FEED_DELAY_AFTER_READY_SEC),
+                    LaunchTuning.format(LaunchTuning.LOAD_DELAY_AFTER_SHOT_SEC),
+                    LaunchTuning.format(LaunchTuning.UPTAKE_LOAD_PERCENT),
+                    LaunchTuning.format(LaunchTuning.FLYWHEEL_P),
+                    LaunchTuning.format(LaunchTuning.FLYWHEEL_I),
+                    LaunchTuning.format(LaunchTuning.FLYWHEEL_D),
+                    LaunchTuning.format(LaunchTuning.FLYWHEEL_F), volts, pidfScale);
+            shotAim = aimContext;
             lastIntervalSec = shotIntervalSec;
             lastFeedToShotSec = shotFeedToShotSec;
             resetBall();
@@ -311,15 +350,15 @@ public class ShootLog {
     }
 
     /**
-     * Ends the current burst as if shoot were released (writes BURST_END), e.g. when an
-     * autonomous launch finishes. The next shootActive update then starts a new burst.
+     * Ends the current burst as if launch were released (writes BURST_END), e.g. when an
+     * autonomous launch finishes. The next launchActive update then starts a new burst.
      */
     public void endBurst(double nowSec, double setpointRpm, double actualRpm) {
-        if (!wasShootActive) return;
+        if (!wasLaunchActive) return;
         writeBurstEnd(nowSec, String.valueOf(prevState), setpointRpm, actualRpm,
                 setpointRpm > 0 ? setpointRpm - actualRpm : 0, Double.NaN, Double.NaN,
                 Double.NaN);
-        wasShootActive = false;
+        wasLaunchActive = false;
     }
 
     /**
@@ -363,11 +402,11 @@ public class ShootLog {
         try {
             shotsOut.write(String.format(Locale.US,
                     "%d,%d,%.4f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.0f,%.1f,%.1f,%.1f,%.1f,%.1f,%.3f,"
-                            + "%.3f,%d,%d,%s\n",
+                            + "%.3f,%d,%d,%s%s\n",
                     burst, shotBall, shotSec, shotSinceBurstSec, shotIntervalSec, shotWaitSec,
                     shotFeedToClearSec, shotClearToShotSec, shotFeedToShotSec, shotSetpoint,
                     shotRpmAtFeed, shotRpmAtContact, shotSetpoint - shotRpmAtContact, shotMinRpm, shotSetpoint - shotMinRpm, recovery, load,
-                    shotNudges, shotUnjams, shotParams));
+                    shotNudges, shotUnjams, shotParams, shotAim));
         } catch (IOException e) {
             error = e.getMessage();
             shotsOut = null;
@@ -420,9 +459,9 @@ public class ShootLog {
         return burstShots;
     }
 
-    /** Seconds since shoot was pressed (NaN when not shooting). */
+    /** Seconds since launch was pressed (NaN when not launching). */
     public double getBurstElapsedSec(double nowSec) {
-        return wasShootActive ? nowSec - burstStartSec : Double.NaN;
+        return wasLaunchActive ? nowSec - burstStartSec : Double.NaN;
     }
 
     /** Flywheel RPM just before the last shot's dip (the speed the ball met). */

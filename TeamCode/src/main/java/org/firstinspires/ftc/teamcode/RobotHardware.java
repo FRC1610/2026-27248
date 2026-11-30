@@ -50,7 +50,7 @@ public class RobotHardware {
     // Flywheel battery-voltage compensation (updateFlywheelPidf).
     private VoltageSensor battery;
     private final FlywheelVoltageComp voltageComp = new FlywheelVoltageComp();
-    /** ShootTuning gains (P, I, D, F) last sent, before the voltage multiplier. */
+    /** LaunchTuning gains (P, I, D, F) last sent, before the voltage multiplier. */
     private final double[] basePidf = {Double.NaN, Double.NaN, Double.NaN, Double.NaN};
     private double flywheelPidfScale = 1.0;
     private double lastBatteryVolts = Double.NaN;
@@ -328,7 +328,7 @@ public class RobotHardware {
     /**
      * Closed-loop flywheel speed in motor/flywheel RPM, clipped to [0, FLYWHEEL_MAX_RPM]. Call
      * every loop: it also keeps the flywheel PIDF compensated for battery voltage (and applies
-     * Panels edits of the ShootTuning gains).
+     * Panels edits of the LaunchTuning gains).
      */
     public void setFlywheelRpm(double rpm) {
         updateFlywheelPidf();
@@ -427,7 +427,7 @@ public class RobotHardware {
 
     /**
      * Applies new flywheel velocity PIDF gains (hub units) as-is and re-reads the active gains.
-     * Note: setFlywheelRpm() re-applies the ShootTuning gains (voltage compensated) when the
+     * Note: setFlywheelRpm() re-applies the LaunchTuning gains (voltage compensated) when the
      * battery voltage or those gains change.
      */
     public void setFlywheelPidf(double p, double i, double d, double f) {
@@ -436,9 +436,9 @@ public class RobotHardware {
     }
 
     /**
-     * Keeps the hub's flywheel PIDF at the ShootTuning gains times
+     * Keeps the hub's flywheel PIDF at the LaunchTuning gains times
      * NOMINAL_VOLTS / filtered battery volts (FlywheelVoltageComp). Reads the battery at most
-     * every FLYWHEEL_VOLTAGE_SAMPLE_SEC; sends new gains when the ShootTuning gains change (right
+     * every FLYWHEEL_VOLTAGE_SAMPLE_SEC; sends new gains when the LaunchTuning gains change (right
      * away) or the multiplier moves more than FLYWHEEL_PIDF_MIN_SCALE_CHANGE (at most every
      * FLYWHEEL_PIDF_UPDATE_MIN_SEC). Does nothing if FLYWHEEL_USE_TUNED_PIDF is false.
      */
@@ -456,22 +456,22 @@ public class RobotHardware {
             voltageComp.addSample(lastBatteryVolts, dtSec);
             lastVoltageNanos = now;
         }
-        double scale = ShootTuning.VOLTAGE_COMP_ENABLED
-                ? FlywheelVoltageComp.scale(ShootTuning.NOMINAL_VOLTS,
+        double scale = LaunchTuning.VOLTAGE_COMP_ENABLED
+                ? FlywheelVoltageComp.scale(LaunchTuning.NOMINAL_VOLTS,
                 voltageComp.getFilteredVolts())
                 : 1.0;
-        boolean gainsChanged = ShootTuning.FLYWHEEL_P != basePidf[0]
-                || ShootTuning.FLYWHEEL_I != basePidf[1]
-                || ShootTuning.FLYWHEEL_D != basePidf[2]
-                || ShootTuning.FLYWHEEL_F != basePidf[3];
+        boolean gainsChanged = LaunchTuning.FLYWHEEL_P != basePidf[0]
+                || LaunchTuning.FLYWHEEL_I != basePidf[1]
+                || LaunchTuning.FLYWHEEL_D != basePidf[2]
+                || LaunchTuning.FLYWHEEL_F != basePidf[3];
         boolean scaleChanged = Math.abs(scale - flywheelPidfScale)
                 > Constants.FLYWHEEL_PIDF_MIN_SCALE_CHANGE;
         boolean due = now - lastPidfNanos >= Constants.FLYWHEEL_PIDF_UPDATE_MIN_SEC * 1e9;
         if (!gainsChanged && !(scaleChanged && due)) return;
-        basePidf[0] = ShootTuning.FLYWHEEL_P;
-        basePidf[1] = ShootTuning.FLYWHEEL_I;
-        basePidf[2] = ShootTuning.FLYWHEEL_D;
-        basePidf[3] = ShootTuning.FLYWHEEL_F;
+        basePidf[0] = LaunchTuning.FLYWHEEL_P;
+        basePidf[1] = LaunchTuning.FLYWHEEL_I;
+        basePidf[2] = LaunchTuning.FLYWHEEL_D;
+        basePidf[3] = LaunchTuning.FLYWHEEL_F;
         flywheelPidfScale = scale;
         lastPidfNanos = now;
         // setVelocityPIDFCoefficients selects the PIDF algorithm (as tuned). No read-back (saves

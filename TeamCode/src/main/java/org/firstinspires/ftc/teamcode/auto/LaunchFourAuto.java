@@ -11,8 +11,8 @@ import org.firstinspires.ftc.teamcode.HeadingLog;
 import org.firstinspires.ftc.teamcode.AutoLauncher;
 import org.firstinspires.ftc.teamcode.Constants;
 import org.firstinspires.ftc.teamcode.RobotHardware;
-import org.firstinspires.ftc.teamcode.ShootLog;
-import org.firstinspires.ftc.teamcode.ShootTuning;
+import org.firstinspires.ftc.teamcode.LaunchLog;
+import org.firstinspires.ftc.teamcode.LaunchTuning;
 import org.firstinspires.ftc.teamcode.TurretDirection;
 
 import java.text.SimpleDateFormat;
@@ -28,8 +28,8 @@ import java.util.Locale;
  *   <li>INIT: wedge up, turret at TURRET_HOLD_POSITION, lights and Limelight pipeline follow
  *       allianceToggle. Keep the robot still (Pinpoint calibrates).
  *   <li>START: AutoLauncher starts with the turret FORWARD (its normal starting position):
- *       flywheel on at ShootTuning.FLYWHEEL_RPM, turret tracking on, and it waits for the turret
- *       to lock on the target (up to AUTO_AIM_TIMEOUT_SEC; if no target is seen it shoots from
+ *       flywheel on at LaunchTuning.FLYWHEEL_RPM, turret tracking on, and it waits for the turret
+ *       to lock on the target (up to AUTO_AIM_TIMEOUT_SEC; if no target is seen it launches from
  *       where the turret points).
  *   <li>Launch until LAUNCH_COUNT shots are detected, the robot is out of balls (no ball reaches
  *       the beam within AUTO_NO_BALL_TIMEOUT_SEC), the sequence gives up on a stuck ball, or
@@ -39,7 +39,7 @@ import java.util.Locale;
  *       wedge up/down state to Main 2026 (AutoHandoff).
  * </ol>
  *
- * Writes shoot_events_auto_&lt;time&gt;.csv and shots_auto_&lt;time&gt;.csv (ShootLog).
+ * Writes launch_events_auto_&lt;time&gt;.csv and shots_auto_&lt;time&gt;.csv (LaunchLog).
  */
 @Autonomous(name = "Launch 4 (no drive)", group = "Auto", preselectTeleOp = "Main 2026")
 public class LaunchFourAuto extends LinearOpMode {
@@ -58,12 +58,12 @@ public class LaunchFourAuto extends LinearOpMode {
 
     @Override
     public void runOpMode() {
-        ShootLog shootLog = null;
+        LaunchLog launchLog = null;
         try {
             robot.init(hardwareMap);
             robot.setFlowerWedgePosition(Constants.FLOWER_WEDGE_UP);
             robot.setTurretPosition(Constants.TURRET_HOLD_POSITION);
-            // Flywheel PIDF (ShootTuning gains, battery compensated) is applied by
+            // Flywheel PIDF (LaunchTuning gains, battery compensated) is applied by
             // robot.setFlywheelRpm().
 
             while (opModeInInit()) {
@@ -80,9 +80,9 @@ public class LaunchFourAuto extends LinearOpMode {
             started = true;
 
             String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
-            shootLog = new ShootLog(AppUtil.ROBOT_DATA_DIR, "auto_" + stamp);
-            AutoLauncher launcher = new AutoLauncher(robot, shootLog);
-            double flywheelRpm = ShootTuning.FLYWHEEL_RPM;
+            launchLog = new LaunchLog(AppUtil.ROBOT_DATA_DIR, "auto_" + stamp);
+            AutoLauncher launcher = new AutoLauncher(robot, launchLog);
+            double flywheelRpm = LaunchTuning.FLYWHEEL_RPM;
             launcher.start(LAUNCH_COUNT, flywheelRpm, LAUNCH_TIMEOUT_SEC,
                     TurretDirection.FORWARD, robot.getStartSidePipeline());
             Phase phase = Phase.LAUNCH;
@@ -148,7 +148,7 @@ public class LaunchFourAuto extends LinearOpMode {
                 try {
                     robot.stopVision();
                 } finally {
-                    if (shootLog != null) shootLog.close();
+                    if (launchLog != null) launchLog.close();
                 }
             }
         }

@@ -13,7 +13,7 @@ import org.firstinspires.ftc.teamcode.Prism.PrismAnimations;
  * during a match this class only switches between them, and only sends an I2C write when the
  * state changes. If no "prism" is in the robot configuration, every call does nothing.
  * The snake animations run at PRISM_SNAKE_SPEED, PRISM_SNAKE_SPACING apart, at PRISM_BRIGHTNESS;
- * the police lights run at PRISM_SHOOTING_BRIGHTNESS. All cover LEDs 0 to PRISM_LED_COUNT - 1.
+ * the police lights run at PRISM_LAUNCHING_BRIGHTNESS. All cover LEDs 0 to PRISM_LED_COUNT - 1.
  *
  * <ul>
  *   <li>YELLOW_IDLE: yellow snakes - power-on (Artboard 0, played by the Prism itself), and
@@ -23,7 +23,7 @@ import org.firstinspires.ftc.teamcode.Prism.PrismAnimations;
  *   <li>BALL_SPINUP: purple snakes - ball loaded, flywheel off or not within
  *       LIGHTS_FLYWHEEL_READY_TOLERANCE_RPM of its setpoint
  *   <li>BALL_READY: green snakes - ball loaded and flywheel at speed
- *   <li>SHOOTING: police lights - while the shoot command runs (overrides the others)
+ *   <li>LAUNCHING: police lights - while the launch command runs (overrides the others)
  * </ul>
  */
 public class RobotLights {
@@ -33,7 +33,7 @@ public class RobotLights {
         ALLIANCE_BLUE(Constants.PRISM_ARTBOARD_BLUE),
         BALL_SPINUP(Constants.PRISM_ARTBOARD_BALL_SPINUP),
         BALL_READY(Constants.PRISM_ARTBOARD_BALL_READY),
-        SHOOTING(Constants.PRISM_ARTBOARD_SHOOTING);
+        LAUNCHING(Constants.PRISM_ARTBOARD_LAUNCHING);
 
         public final int artboard;
 
@@ -74,17 +74,17 @@ public class RobotLights {
     /**
      * Match-time lights:
      * <ul>
-     *   <li>shoot command running: police lights
+     *   <li>launch command running: police lights
      *   <li>ball loaded: green snakes if the flywheel is on and within
      *       LIGHTS_FLYWHEEL_READY_TOLERANCE_RPM of its setpoint, otherwise purple snakes
      *   <li>no ball, flywheel running: alliance color
      *   <li>no ball, flywheel off: yellow
      * </ul>
      */
-    public void update(boolean redAlliance, boolean shooting, boolean ballLoaded,
+    public void update(boolean redAlliance, boolean launching, boolean ballLoaded,
                        boolean flywheelOn, double flywheelSetpointRpm, double flywheelActualRpm) {
-        if (shooting) {
-            show(State.SHOOTING);
+        if (launching) {
+            show(State.LAUNCHING);
         } else if (ballLoaded) {
             show(isFlywheelAtSpeed(flywheelOn, flywheelSetpointRpm, flywheelActualRpm)
                     ? State.BALL_READY : State.BALL_SPINUP);
@@ -116,8 +116,8 @@ public class RobotLights {
         saveSnakes(prism, Constants.PRISM_ARTBOARD_BALL_SPINUP, Color.PURPLE);
         saveSnakes(prism, Constants.PRISM_ARTBOARD_BALL_READY, Color.GREEN);
         PrismAnimations.PoliceLights police = new PrismAnimations.PoliceLights();
-        save(prism, Constants.PRISM_ARTBOARD_SHOOTING, police,
-                Constants.PRISM_SHOOTING_BRIGHTNESS);
+        save(prism, Constants.PRISM_ARTBOARD_LAUNCHING, police,
+                Constants.PRISM_LAUNCHING_BRIGHTNESS);
 
         GoBildaPrismDriver.Artboard powerOn = artboard(Constants.PRISM_ARTBOARD_POWER_ON);
         prism.setDefaultBootArtboard(powerOn);

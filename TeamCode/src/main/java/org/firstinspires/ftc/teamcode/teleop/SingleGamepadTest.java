@@ -131,7 +131,7 @@ public class SingleGamepadTest extends LinearOpMode {
                 telemetry.addData("Flywheel setpoint (RPM)", "%.0f", flywheelSetpointRpm);
                 double flywheelRpm = robot.getFlywheelRpm();
                 // Lights: alliance color, or pulsing orange/green with a ball loaded.
-                // No shoot command here, so never the police (shooting) lights.
+                // No launch command here, so never the police (launching) lights.
                 robot.lights.update(robot.isRedAlliance(), false, robot.isBallAtUptake(),
                         flywheelOn, flywheelSetpointRpm, flywheelRpm);
                 telemetry.addData("Lights", robot.lights.isPresent()

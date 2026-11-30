@@ -1,23 +1,23 @@
 package org.firstinspires.ftc.teamcode;
 
 /**
- * Shoot on the move (turret only): robot velocity and goal distance for {@link TurretTracker}.
+ * Launch on the move (turret only): robot velocity and goal distance for {@link TurretTracker}.
  * Pure logic, no hardware: call {@link #update} once per loop with the Pinpoint pose and the
  * Limelight distance, then pass {@link #getForwardIps()}, {@link #getLeftIps()} and
  * {@link #getDistanceIn()} to {@link TurretTracker#setTranslation}.
  *
  * <p>Velocity is the change in Pinpoint X/Y, turned into the robot frame (forward, left) with the
- * Pinpoint heading and smoothed (SOTM_VELOCITY_FILTER_SEC). Differentiating the pose avoids any
+ * Pinpoint heading and smoothed (LOTM_VELOCITY_FILTER_SEC). Differentiating the pose avoids any
  * question of which frame the Pinpoint's own velocity outputs use. A pose jump faster than
- * SOTM_MAX_VALID_SPEED_IPS (Pinpoint glitch) resets the estimate to zero.
+ * LOTM_MAX_VALID_SPEED_IPS (Pinpoint glitch) resets the estimate to zero.
  *
- * <p>Distance is the Limelight's distance to the goal tag, held for SOTM_DISTANCE_HOLD_SEC after
+ * <p>Distance is the Limelight's distance to the goal tag, held for LOTM_DISTANCE_HOLD_SEC after
  * the tag is lost so the turret keeps compensating while it briefly can't see the goal.
  *
  * <p>Corrects only for sideways motion (turret lead), not for range change toward/away from the
  * goal: the flywheel speed is not changed.
  */
-public class ShootOnTheMove {
+public class LaunchOnTheMove {
     private double lastX = Double.NaN;
     private double lastY = Double.NaN;
     private double forwardIps = 0;
@@ -41,7 +41,7 @@ public class ShootOnTheMove {
             sinceDistanceSec = 0;
         } else {
             sinceDistanceSec += Math.max(0, dtSec);
-            if (sinceDistanceSec > Constants.SOTM_DISTANCE_HOLD_SEC) this.distanceIn = Double.NaN;
+            if (sinceDistanceSec > Constants.LOTM_DISTANCE_HOLD_SEC) this.distanceIn = Double.NaN;
         }
 
         // Robot velocity from the pose change.
@@ -59,7 +59,7 @@ public class ShootOnTheMove {
         double vy = (yIn - lastY) / dtSec;
         lastX = xIn;
         lastY = yIn;
-        if (Math.hypot(vx, vy) > Constants.SOTM_MAX_VALID_SPEED_IPS) {
+        if (Math.hypot(vx, vy) > Constants.LOTM_MAX_VALID_SPEED_IPS) {
             reset(); // glitch or pose reset, not real motion
             lastX = xIn;
             lastY = yIn;
@@ -70,8 +70,8 @@ public class ShootOnTheMove {
         double s = Math.sin(headingRad);
         double fwd = c * vx + s * vy;
         double left = -s * vx + c * vy;
-        double alpha = Constants.SOTM_VELOCITY_FILTER_SEC <= 0 ? 1
-                : Math.min(1, dtSec / Constants.SOTM_VELOCITY_FILTER_SEC);
+        double alpha = Constants.LOTM_VELOCITY_FILTER_SEC <= 0 ? 1
+                : Math.min(1, dtSec / Constants.LOTM_VELOCITY_FILTER_SEC);
         forwardIps += alpha * (fwd - forwardIps);
         leftIps += alpha * (left - leftIps);
     }
