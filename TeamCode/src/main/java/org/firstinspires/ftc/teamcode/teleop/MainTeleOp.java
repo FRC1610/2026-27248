@@ -23,6 +23,7 @@ import org.firstinspires.ftc.teamcode.LaunchOnTheMove;
 import org.firstinspires.ftc.teamcode.LaunchLog;
 import org.firstinspires.ftc.teamcode.LaunchSequence;
 import org.firstinspires.ftc.teamcode.LaunchTuning;
+import org.firstinspires.ftc.teamcode.RobotLights;
 import org.firstinspires.ftc.teamcode.TurretTracker;
 
 import java.io.BufferedWriter;
@@ -570,9 +571,19 @@ public class MainTeleOp extends LinearOpMode {
                 }
 
                 // Lights: police lights while the launch command runs (A held, flywheel on);
-                // otherwise alliance color, or purple/green snakes with a ball loaded.
+                // otherwise alliance color, or purple/green snakes with a ball loaded (green
+                // pulse instead when tracking is on and the turret is not on the goal).
+                // Warnings blink on the two 12-LED segments, highest first: endgame (last 10 s),
+                // ball stuck, no heading, Limelight not sending.
+                boolean lightsAimed = !turretAiming || RobotLights.isAimed(targetVisible, txDeg,
+                        turretTracker.getLeadDeg());
+                robot.lights.setWarning(RobotLights.pickWarning(
+                        RobotLights.isEndgameWarning(nowSec),
+                        launchState == LaunchSequence.State.STUCK,
+                        headingSource == HeadingFusion.Source.NONE,
+                        !TurretTracker.isLimelightReceiving(vision)));
                 robot.lights.update(robot.isRedAlliance(), launchActive, ballPresent, flywheelOn,
-                        flywheelSetpointRpm, flywheelRpm);
+                        flywheelSetpointRpm, flywheelRpm, lightsAimed);
                 double targetDistanceIn = RobotHardware.getTargetDistanceInches(vision,
                         robot.getSelectedVisionPipeline());
 
@@ -650,7 +661,8 @@ public class MainTeleOp extends LinearOpMode {
                 panels.addData("Last burst", launchLog.getLastBurstSummary());
                 panels.addData("Panels tuning changed", tuned.isEmpty() ? "none" : tuned);
                 panels.addData("Intake power", intakePower);
-                panels.addData("Lights", String.valueOf(robot.lights.getState()));
+                panels.addData("Lights", robot.lights.getState() + " / warning "
+                        + robot.lights.getWarning());
                 panels.addData("Flower wedge", wedgeUp ? "UP" : "DOWN");
                 panels.addData("Alliance", robot.isRedAlliance() ? "RED" : "BLUE");
                 panels.addData("Start position", robot.getStartPositionName());

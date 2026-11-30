@@ -283,18 +283,44 @@ public final class Constants {
     public static final int PRISM_ARTBOARD_BALL_SPINUP = 3;   // purple snakes
     public static final int PRISM_ARTBOARD_BALL_READY = 4;    // green snakes
     public static final int PRISM_ARTBOARD_LAUNCHING = 5;      // police lights (launch command)
-    /** LEDs in the chain (indexes 0 to PRISM_LED_COUNT - 1); every animation covers all of them. */
+    public static final int PRISM_ARTBOARD_BALL_READY_NOT_AIMED = 6; // green pulse
+    /**
+     * LEDs in the chain (indexes 0 to PRISM_LED_COUNT - 1), in segments of 6 + 6 + 12 + 6 + 6 +
+     * 12. Every base Artboard covers all of them.
+     */
     public static final int PRISM_LED_COUNT = 48;
+    /** The two 12-LED segments (first and last LED, inclusive) that show warnings. */
+    public static final int[][] PRISM_WARNING_SEGMENTS = {{12, 23}, {36, 47}};
+    /** Warning Blink brightness (0-100). */
+    public static final int PRISM_WARNING_BRIGHTNESS = 75;
+    /** Warning Blink period (ms); each color shows for half of it. */
+    public static final int PRISM_WARNING_BLINK_PERIOD_MS = 500;
+    /** Green pulse period (ms) for "ball ready, turret not aimed". */
+    public static final int PRISM_NOT_AIMED_PULSE_PERIOD_MS = 1000;
     /** LED brightness (0-100) for the snake artboards. */
     public static final int PRISM_BRIGHTNESS = 50;
     /** LED brightness (0-100) for the police lights shown while the launch command runs. */
     public static final int PRISM_LAUNCHING_BRIGHTNESS = 50;
+    /**
+     * Police lights style for the launching Artboard: 1, 2 or 3 (the Prism's three emergency
+     * vehicle styles; 1 is the Prism default). Preview them in Prism Light Setup, then re-save.
+     */
+    public static final int PRISM_LAUNCHING_POLICE_STYLE = 1;
     /** Snake speed (0-1) for all artboards. */
     public static final float PRISM_SNAKE_SPEED = 0.3f;
     /** LEDs between consecutive snakes on all artboards. */
     public static final int PRISM_SNAKE_SPACING = 4;
     /** Flywheel counts as "at speed" (green) within this many RPM of its setpoint. */
     public static final double LIGHTS_FLYWHEEL_READY_TOLERANCE_RPM = 50.0;
+    /**
+     * Turret counts as aimed (green snakes rather than green pulse) when the aim error (Limelight
+     * error plus launch-on-the-move lead) is within this many degrees. Starting value; tune.
+     */
+    public static final double LIGHTS_AIM_TOLERANCE_DEG = 3.0;
+    /** TeleOp length (s), for the endgame warning. */
+    public static final double TELEOP_DURATION_SEC = 120.0;
+    /** Endgame warning (pink) for the last this many seconds of TeleOp. */
+    public static final double LIGHTS_ENDGAME_WARNING_SEC = 10.0;
 
     // ---- Heading backup: Control Hub IMU ("imu") when the Pinpoint fails (HeadingFusion) ----
     /**

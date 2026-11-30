@@ -1503,13 +1503,27 @@ at all the robot drives robot-centric.
 
 ### Lights (Prism)
 
-| Lights | Meaning |
+The strip is 48 LEDs in segments of 6 + 6 + 12 + 6 + 6 + 12. The main state shows on the whole
+strip; a warning blinks on top of the two 12-LED segments.
+
+| Lights (whole strip) | Meaning |
 | --- | --- |
 | Yellow snakes | Idle (no ball, flywheel off); also at power-on |
 | Red / blue snakes | Alliance (INIT, or flywheel on with no ball) |
 | Purple snakes | Ball loaded, flywheel not at speed |
-| Green snakes | Ball loaded, flywheel at speed |
+| Green snakes | Ball loaded, flywheel at speed, turret aimed (or tracking off) |
+| Green pulse | Ball loaded, flywheel at speed, tracking on but turret not on the goal (within 3°) |
 | Police lights | Launch sequence active |
+
+| Warning (12-LED segments, blinking, 75 % brightness) | Meaning |
+| --- | --- |
+| Pink | Endgame: last 10 s of TeleOp (110–120 s after START) |
+| Red / white | Ball stuck: release A or hold LB to clear |
+| Orange | No heading: driving robot-centric; reset the heading (GP1 START) |
+| White | Limelight not sending data |
+
+Only the highest warning shows, in the order above. After changing the Artboards, run
+**Prism Light Setup** once (press A) to save them to the Prism; the green pulse is Artboard 6.
 
 ## Autonomous — Full Auto
 

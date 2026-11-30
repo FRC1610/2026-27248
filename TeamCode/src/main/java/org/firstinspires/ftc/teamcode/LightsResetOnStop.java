@@ -43,6 +43,7 @@ public class LightsResetOnStop implements OpModeManagerNotifier.Notifications {
             GoBildaPrismDriver prism = opMode.hardwareMap == null
                     ? null : opMode.hardwareMap.tryGet(GoBildaPrismDriver.class, "prism");
             if (prism != null) {
+                prism.clearAllAnimations(); // also removes any warning layers
                 prism.loadAnimationsFromArtboard(
                         RobotLights.artboard(Constants.PRISM_ARTBOARD_POWER_ON));
             }
