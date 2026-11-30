@@ -13,9 +13,9 @@ Gamepad 2 (operator) runs the mechanisms:
 | Control | Action |
 | --- | --- |
 | RT / LT | Intake forward / reverse (proportional). RT also runs the uptake until a ball reaches the beam |
-| Hold A | **Shoot**: feed one ball at a time; pressing A turns the flywheel on if it is off |
+| Hold A | **Launch**: feed one ball at a time; pressing A turns the flywheel on if it is off |
 | D-pad right / left | Uptake feed speed +/-5% (default 70%; loading stays at 40%) |
-| B | Flywheel on/off (off also cancels shoot until A is released) |
+| B | Flywheel on/off (off also cancels launch until A is released) |
 | X | Turret tracking on/off |
 | D-pad up / down | Flywheel setpoint +/-100 RPM |
 | Y | Flower wedge up/down |
@@ -30,16 +30,16 @@ turns them on).
 staged at the beam. The intake keeps following RT.
 
 **Launch sequence (hold A, `LaunchSequence`):** wait until the flywheel is back within
-`SHOOT_READY_TOLERANCE_RPM` of its setpoint, feed the staged ball with the intake stopped
+`LAUNCH_READY_TOLERANCE_RPM` of its setpoint, feed the staged ball with the intake stopped
 until the shot is detected (flywheel dip), then run the intake and uptake until the next ball
 reaches the beam, and repeat. If the beam still sees the ball while feeding (it may not be
-touching the uptake rollers yet), the intake pulses forward (`SHOOT_NUDGE_DELAY_SEC` off,
-`SHOOT_NUDGE_PULSE_SEC` on, repeating) until the ball leaves the beam. If no shot follows
+touching the uptake rollers yet), the intake pulses forward (`LAUNCH_NUDGE_DELAY_SEC` off,
+`LAUNCH_NUDGE_PULSE_SEC` on, repeating) until the ball leaves the beam. If no shot follows
 within `UPTAKE_STUCK_TIMEOUT_SEC`, the
-uptake reverses until the ball is back at the beam, then pushes at 100% until it shoots
+uptake reverses until the ball is back at the beam, then pushes at 100% until it launches
 (up to `UPTAKE_MAX_UNJAMS_PER_BALL` tries, then STUCK until A is released).
 
-**Shoot tuning (Panels > Configurables > `ShootTuning`):** flywheel RPM and PIDF (applied
+**Launch tuning (Panels > Configurables > `LaunchTuning`):** flywheel RPM and PIDF (applied
 to the motor as soon as they change), uptake feed/load speed, intake power, shot
 detection, ready tolerance, `FEED_DELAY_AFTER_READY_SEC`, `LOAD_DELAY_AFTER_SHOT_SEC`,
 nudge timing and stuck-ball recovery. Defaults come from `Constants`; edits last until the
@@ -48,7 +48,7 @@ any value differs from `Constants`. Copy good values into `Constants` to keep th
 
 Each run of Main 2026 writes, in `/sdcard/FIRST/data/`:
 - `main_<time>.csv`: every loop.
-- `shoot_events_<time>.csv`: every shoot-sequence step (burst start/end, state changes,
+- `launch_events_<time>.csv`: every launch-sequence step (burst start/end, state changes,
   beam blocked/clear, shot, flywheel ready, nudge, unjam, Panels value changes).
 - `shots_<time>.csv`: one row per shot with wait, feed-to-beam-clear, beam-to-shot,
   interval, RPM at feed, lowest RPM, recovery time, time to load the next ball and the
@@ -126,7 +126,7 @@ port's I2C bus as **goBILDA® Prism RGB LED Driver** named `prism`. The driver a
 Run **Prism Light Setup** (Test group) once and press A: it sets the strip length to 48 LEDs,
 saves these Artboards to the Prism and makes Artboard 0 play at power-on. They persist across
 power cycles. Artboards 0-4 are snakes (speed 0.3, 4 LEDs apart) at 50% brightness;
-Artboard 5 is police lights at 50% (`PRISM_SHOOTING_BRIGHTNESS`). All cover LEDs 0-47.
+Artboard 5 is police lights at 50% (`PRISM_LAUNCHING_BRIGHTNESS`). All cover LEDs 0-47.
 
 | Artboard | Lights | When |
 | --- | --- | --- |
@@ -134,7 +134,7 @@ Artboard 5 is police lights at 50% (`PRISM_SHOOTING_BRIGHTNESS`). All cover LEDs
 | 1 / 2 | Red / blue snakes | During INIT, from `allianceToggle`; during the match with no ball loaded and the flywheel running |
 | 3 | Purple snakes | Ball at the uptake beam, flywheel off or not within 50 RPM of its setpoint |
 | 4 | Green snakes | Ball at the uptake beam and flywheel within 50 RPM of its setpoint |
-| 5 | Police lights | Main 2026 shoot command running (GP2 A held, flywheel on); overrides 0-4 |
+| 5 | Police lights | Main 2026 launch command running (GP2 A held, flywheel on); overrides 0-4 |
 
 Main 2026 and Single Gamepad Test only switch Artboards when the state changes. Saving an
 Artboard 0-5 with the Prism Configurator overwrites these; rerun Prism Light Setup to restore
@@ -179,7 +179,7 @@ result age and tx/ty are in Panels only.
 **Driver Station screens:** INIT shows the alliance and start position from the two
 toggles. During the match it shows the flywheel (on/off, setpoint, actual RPM), target
 distance and tracking on/off, plus `!!` alerts only when they apply (heading backup in
-use, no heading, ball stuck, flywheel off while shooting, emergency, log not recording). Everything
+use, no heading, ball stuck, flywheel off while launching, emergency, log not recording). Everything
 else is in Panels.
 Limelight polling stops in the OpMode's termination cleanup, including an early
 stop or initialization failure. Physical connectivity and detection have not

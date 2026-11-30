@@ -1,19 +1,19 @@
 package org.firstinspires.ftc.teamcode;
 
 /**
- * Launch sequence state machine: ball loading and the hold-to-shoot sequence for Main 2026. Pure logic, no hardware: call
+ * Launch sequence state machine: ball loading and the hold-to-launch sequence for Main 2026. Pure logic, no hardware: call
  * {@link #update} once per loop and drive the intake/uptake from the returned {@link State}.
- * All timings and thresholds are read live from {@link ShootTuning} (editable in Panels).
+ * All timings and thresholds are read live from {@link LaunchTuning} (editable in Panels).
  *
  * <p>indexBeam1 is at the uptake entrance. A ball "staged" at the beam is blocking it; a ball
  * "pending" has moved past the beam into the uptake (blocked -> clear) and has not been shot.
  *
  * <ul>
- *   <li><b>Loading (shoot not held):</b> while the intake runs forward, the uptake also runs
+ *   <li><b>Loading (launch not held):</b> while the intake runs forward, the uptake also runs
  *       until a ball is staged at the beam (or one is already pending). The uptake then stops;
  *       the intake keeps following the driver.
- *   <li><b>Shooting (shoot held, flywheel on):</b> one ball at a time. With a ball staged or
- *       pending, wait until the flywheel is ready (back within SHOOT_READY_TOLERANCE_RPM below
+ *   <li><b>Launching (launch held, flywheel on):</b> one ball at a time. With a ball staged or
+ *       pending, wait until the flywheel is ready (back within LAUNCH_READY_TOLERANCE_RPM below
  *       its setpoint after the previous shot) plus FEED_DELAY_AFTER_READY_SEC, then run the
  *       uptake with the intake stopped until the shot is detected. After a shot, pause
  *       LOAD_DELAY_AFTER_SHOT_SEC ({@link State#SETTLING}); then, with no ball, run the intake and
@@ -22,9 +22,11 @@ package org.firstinspires.ftc.teamcode;
  *       yet. While FEEDING or PUSHING with the ball still in the beam (not yet passed), the
  *       intake is pulsed: NUDGE_DELAY_SEC off, NUDGE_PULSE_SEC on, repeating until the ball
  *       leaves the beam ({@link #isIntakeNudging()}).
- *   <li><b>Shot:</b> the flywheel falling more than SHOT_DROP_RPM below its setpoint. Detection
- *       (re-)arms once the flywheel is back within SHOT_REARM_RPM, so spin-up does not count.
- *   <li><b>Pre-stage:</b> if shoot starts with a ball already past the beam (it coasted into
+ *   <li><b>Shot:</b> the flywheel falling more than SHOT_DROP_RPM below its setpoint or its
+ *       recent peak, whichever is higher (the peak decays at SHOT_PEAK_DECAY_RPM_PER_SEC), so a
+ *       ball fed while the flywheel is overspeed still counts. Detection (re-)arms once the
+ *       flywheel is back within SHOT_REARM_RPM of its setpoint, so spin-up does not count.
+ *   <li><b>Pre-stage:</b> if launch starts with a ball already past the beam (it coasted into
  *       the uptake while loading), the uptake first reverses it back to the beam
  *       (REVERSING, {@link #isPrestaging()}) so it gets a running start, then it is fed normally.
  *       PRESTAGE_PENDING_BALL turns this off.
@@ -33,7 +35,13 @@ package org.firstinspires.ftc.teamcode;
  *       ball is seen at the beam again (at most STUCK_REVERSE_MAX_SEC), then pushes at
  *       STUCK_PUSH_POWER until the shot. If no shot within STUCK_PUSH_MAX_SEC it reverses and
  *       pushes again, up to MAX_UNJAMS_PER_BALL times, then stops ({@link State#STUCK}) until
- *       shoot is released.
+ *       launch is released.
+ *   <li><b>Intake jam (ball not reaching the beam):</b> while launching and LOADING with fewer
+ *       than Constants.LAUNCH_BALL_CAPACITY shots this burst (so a ball should still be in the
+ *       robot), if no ball reaches the beam within INTAKE_JAM_TIMEOUT_SEC the intake runs at
+ *       INTAKE_UNJAM_POWER (reverse) for INTAKE_UNJAM_REVERSE_SEC, then forward again
+ *       ({@link #isIntakeReversing()}), up to MAX_INTAKE_UNJAMS_PER_BALL times per ball. After
+ *       that it keeps loading forward.
  * </ul>
  */
 public class LaunchSequence {
@@ -41,15 +49,15 @@ public class LaunchSequence {
     public enum State {
         /** No ball staged or pending and not loading: uptake off, intake follows the driver. */
         IDLE,
-        /** Uptake forward (loading speed) until a ball is staged. Intake forward while shooting. */
+        /** Uptake forward (loading speed) until a ball is staged. Intake forward while launching. */
         LOADING,
-        /** Shoot not held, ball staged/pending: uptake off, intake follows the driver. */
+        /** Launch not held, ball staged/pending: uptake off, intake follows the driver. */
         HOLDING,
-        /** Shoot held, ball staged/pending, flywheel not ready yet: uptake and intake off. */
+        /** Launch held, ball staged/pending, flywheel not ready yet: uptake and intake off. */
         WAITING,
         /** Uptake forward (feed speed) until the shot; intake off (except nudges). */
         FEEDING,
-        /** Shoot held, just shot: pause LOAD_DELAY_AFTER_SHOT_SEC before loading. All off. */
+        /** Launch held, just shot: pause LOAD_DELAY_AFTER_SHOT_SEC before loading. All off. */
         SETTLING,
         /**
          * Stuck ball or pre-stage: uptake reverse until the ball is back at the beam; intake off.
@@ -57,7 +65,7 @@ public class LaunchSequence {
         REVERSING,
         /** Stuck ball: uptake forward at STUCK_PUSH_POWER until the shot; intake off. */
         PUSHING,
-        /** Retries used up: uptake and intake off until shoot is released. */
+        /** Retries used up: uptake and intake off until launch is released. */
         STUCK
     }
 
@@ -66,6 +74,8 @@ public class LaunchSequence {
     private boolean ballPending = false;
     private boolean shotArmed = false;
     private boolean flywheelReady = false;
+    /** Recent peak flywheel RPM, decaying at SHOT_PEAK_DECAY_RPM_PER_SEC (shot detection). */
+    private double peakRpm = 0;
     /** A shot has happened since the flywheel was turned on (feed-early tolerance applies). */
     private boolean recoveringFromShot = false;
     private double readyHeldSec = 0;
@@ -79,11 +89,20 @@ public class LaunchSequence {
     private double nudgeSec = 0;
     private boolean intakeNudging = false;
     private int nudges = 0;
-    private boolean wasShootActive = false;
+    private boolean wasLaunchActive = false;
     /** REVERSING is a pre-stage (running start for a ball already past the beam), not an unjam. */
     private boolean prestaging = false;
     private int prestages = 0;
+    /** Shots since launch (re)started; limits the intake jam-clear to balls still expected. */
+    private int burstShots = 0;
+    // Intake jam-clear (ball stuck before the beam while loading during a launch).
+    private double loadWaitSec = 0;
+    private boolean intakeReversing = false;
+    private double intakeReverseSec = 0;
+    private int intakeUnjamsThisBall = 0;
+    private int intakeUnjams = 0;
     // One-loop events, for logging.
+    private boolean intakeUnjamThisLoop = false;
     private boolean prestageThisLoop = false;
     private boolean shotThisLoop = false;
     private boolean ballPassedThisLoop = false;
@@ -98,21 +117,59 @@ public class LaunchSequence {
      * Runs one step.
      *
      * @param beamBlocked   indexBeam1 sees a ball
-     * @param shootActive   the shoot command is held and the flywheel is on (and no emergency)
+     * @param launchActive   the launch command is held and the flywheel is on (and no emergency)
      * @param intakeForward the driver is running the intake forward
      * @param setpointRpm   commanded flywheel RPM (0 when off)
      * @param actualRpm     measured flywheel RPM
      * @param dtSec         seconds since the previous call
      */
-    public State update(boolean beamBlocked, boolean shootActive, boolean intakeForward,
+    public State update(boolean beamBlocked, boolean launchActive, boolean intakeForward,
                         double setpointRpm, double actualRpm, double dtSec) {
         shotThisLoop = false;
         prestageThisLoop = false;
         ballPassedThisLoop = false;
         unjamThisLoop = false;
-        State next = step(beamBlocked, shootActive, intakeForward, setpointRpm, actualRpm, dtSec);
+        intakeUnjamThisLoop = false;
+        State next = step(beamBlocked, launchActive, intakeForward, setpointRpm, actualRpm, dtSec);
         updateNudge(beamBlocked, dtSec);
+        updateIntakeUnjam(beamBlocked, launchActive, dtSec);
         return next;
+    }
+
+    /**
+     * Intake jam-clear: while launching and LOADING with no ball at the beam or in the uptake, a
+     * ball that should still be in the robot (fewer than LAUNCH_BALL_CAPACITY shots this burst)
+     * but hasn't reached the beam within INTAKE_JAM_TIMEOUT_SEC gets a short intake reverse.
+     */
+    private void updateIntakeUnjam(boolean beamBlocked, boolean launchActive, double dtSec) {
+        boolean waitingForBall = launchActive && state == State.LOADING && !beamBlocked
+                && !ballPending;
+        if (!waitingForBall) {
+            loadWaitSec = 0;
+            intakeReversing = false;
+            // A ball arrived (or launch stopped): the next wait starts with fresh retries.
+            if (beamBlocked || ballPending || !launchActive) intakeUnjamsThisBall = 0;
+            return;
+        }
+        if (intakeReversing) {
+            intakeReverseSec += dtSec;
+            if (intakeReverseSec >= LaunchTuning.INTAKE_UNJAM_REVERSE_SEC) {
+                intakeReversing = false;
+                loadWaitSec = 0; // give the forward intake a full timeout again
+            }
+            return;
+        }
+        loadWaitSec += dtSec;
+        if (LaunchTuning.INTAKE_UNJAM_ENABLED
+                && burstShots < Constants.LAUNCH_BALL_CAPACITY
+                && intakeUnjamsThisBall < LaunchTuning.MAX_INTAKE_UNJAMS_PER_BALL
+                && loadWaitSec > LaunchTuning.INTAKE_JAM_TIMEOUT_SEC) {
+            intakeReversing = true;
+            intakeReverseSec = 0;
+            intakeUnjamsThisBall++;
+            intakeUnjams++;
+            intakeUnjamThisLoop = true;
+        }
     }
 
     /**
@@ -122,19 +179,19 @@ public class LaunchSequence {
     private void updateNudge(boolean beamBlocked, double dtSec) {
         boolean ballNotOnRollers = (state == State.FEEDING || state == State.PUSHING)
                 && beamBlocked && !ballPending;
-        double cycle = ShootTuning.NUDGE_DELAY_SEC + ShootTuning.NUDGE_PULSE_SEC;
+        double cycle = LaunchTuning.NUDGE_DELAY_SEC + LaunchTuning.NUDGE_PULSE_SEC;
         if (!ballNotOnRollers || cycle <= 0) {
             nudgeSec = 0;
             intakeNudging = false;
             return;
         }
         nudgeSec += dtSec;
-        boolean nudgeNow = nudgeSec % cycle >= ShootTuning.NUDGE_DELAY_SEC;
+        boolean nudgeNow = nudgeSec % cycle >= LaunchTuning.NUDGE_DELAY_SEC;
         if (nudgeNow && !intakeNudging) nudges++;
         intakeNudging = nudgeNow;
     }
 
-    private State step(boolean beamBlocked, boolean shootActive, boolean intakeForward,
+    private State step(boolean beamBlocked, boolean launchActive, boolean intakeForward,
                        double setpointRpm, double actualRpm, double dtSec) {
         // A ball moved past the beam into the uptake.
         if (beamWasBlocked && !beamBlocked && !ballPending) {
@@ -148,23 +205,31 @@ public class LaunchSequence {
         sinceShotSec += dtSec;
         if (setpointRpm > 0) {
             double underspeed = setpointRpm - actualRpm;
-            if (shotArmed && underspeed > ShootTuning.SHOT_DROP_RPM) {
+            // Measure the drop from the recent peak too, so a shot fed while the flywheel is
+            // overspeed (overshoot, rebound) still counts. The slow decay lets the peak follow
+            // the PID settling back down without that ever looking like a shot.
+            peakRpm = Math.max(actualRpm,
+                    peakRpm - Constants.SHOT_PEAK_DECAY_RPM_PER_SEC * dtSec);
+            double drop = Math.max(setpointRpm, peakRpm) - actualRpm;
+            if (shotArmed && drop > LaunchTuning.SHOT_DROP_RPM) {
                 shotThisLoop = true;
                 shots++;
+                burstShots++;
                 shotArmed = false;
                 flywheelReady = false;
                 ballPending = false;
                 sinceShotSec = 0;
-            } else if (!shotArmed && underspeed < ShootTuning.SHOT_REARM_RPM) {
+                peakRpm = actualRpm;
+            } else if (!shotArmed && underspeed < LaunchTuning.SHOT_REARM_RPM) {
                 shotArmed = true;
             }
             if (shotThisLoop) recoveringFromShot = true;
-            // Feeding early (within SHOOT_READY_TOLERANCE_RPM) only works while recovering from
+            // Feeding early (within LAUNCH_READY_TOLERANCE_RPM) only works while recovering from
             // a shot: the flywheel finishes recovering while the ball travels. On a spin-up from
             // rest it is still well short when the ball arrives, so the first ball waits until
             // the flywheel is within FIRST_SHOT_READY_TOLERANCE_RPM.
-            double readyTolerance = recoveringFromShot ? ShootTuning.SHOOT_READY_TOLERANCE_RPM
-                    : ShootTuning.FIRST_SHOT_READY_TOLERANCE_RPM;
+            double readyTolerance = recoveringFromShot ? LaunchTuning.LAUNCH_READY_TOLERANCE_RPM
+                    : LaunchTuning.FIRST_SHOT_READY_TOLERANCE_RPM;
             if (shotArmed && underspeed <= readyTolerance) {
                 flywheelReady = true; // latched until the next shot (ignores speed-reading noise)
             }
@@ -172,6 +237,7 @@ public class LaunchSequence {
             shotArmed = false;
             flywheelReady = false;
             recoveringFromShot = false; // flywheel off: the next shot starts from a spin-up
+            peakRpm = actualRpm;
         }
         readyHeldSec = flywheelReady ? readyHeldSec + dtSec : 0;
         if (shotThisLoop) {
@@ -179,11 +245,12 @@ public class LaunchSequence {
             prestaging = false;
             state = State.IDLE; // pick the next step below
         }
-        boolean shootStarted = shootActive && !wasShootActive;
-        wasShootActive = shootActive;
+        boolean launchStarted = launchActive && !wasLaunchActive;
+        wasLaunchActive = launchActive;
+        if (launchStarted) burstShots = 0;
 
-        if (!shootActive) {
-            // Releasing shoot after giving up: start fresh next time.
+        if (!launchActive) {
+            // Releasing launch after giving up: start fresh next time.
             if (state == State.STUCK) ballPending = false;
             unjamsThisBall = 0;
             prestaging = false;
@@ -195,10 +262,10 @@ public class LaunchSequence {
             return state;
         }
 
-        // ---- Shoot held ----
-        // Pre-stage: shoot started with a ball already inside the uptake (past the beam, from
+        // ---- Launch held ----
+        // Pre-stage: launch started with a ball already inside the uptake (past the beam, from
         // rest). Reverse it back to the beam first so it gets a running start.
-        if (shootStarted && ShootTuning.PRESTAGE_PENDING_BALL && ballPending && !beamBlocked) {
+        if (launchStarted && LaunchTuning.PRESTAGE_PENDING_BALL && ballPending && !beamBlocked) {
             prestaging = true;
             prestages++;
             prestageThisLoop = true;
@@ -209,7 +276,7 @@ public class LaunchSequence {
         if (state == State.STUCK) return state;
         if (state == State.REVERSING) {
             reverseSec += dtSec;
-            if (!beamBlocked && reverseSec < ShootTuning.STUCK_REVERSE_MAX_SEC) return state;
+            if (!beamBlocked && reverseSec < LaunchTuning.STUCK_REVERSE_MAX_SEC) return state;
             if (prestaging) {
                 // Back at the beam: it is now a staged ball and is fed normally below (if the
                 // reverse timed out without seeing it, it stays pending and is fed from there).
@@ -224,18 +291,18 @@ public class LaunchSequence {
         }
         if (state == State.PUSHING) {
             pushSec += dtSec;
-            if (pushSec < ShootTuning.STUCK_PUSH_MAX_SEC) return state;
+            if (pushSec < LaunchTuning.STUCK_PUSH_MAX_SEC) return state;
             return startUnjam(beamBlocked);
         }
 
         if (!ballPending && !beamBlocked) {
             // Just shot: optional pause before pulling the next ball in.
-            state = sinceShotSec < ShootTuning.LOAD_DELAY_AFTER_SHOT_SEC
+            state = sinceShotSec < LaunchTuning.LOAD_DELAY_AFTER_SHOT_SEC
                     ? State.SETTLING : State.LOADING;
             return state;
         }
         if (state != State.FEEDING
-                && (!flywheelReady || readyHeldSec < ShootTuning.FEED_DELAY_AFTER_READY_SEC)) {
+                && (!flywheelReady || readyHeldSec < LaunchTuning.FEED_DELAY_AFTER_READY_SEC)) {
             state = State.WAITING;
             return state;
         }
@@ -244,18 +311,18 @@ public class LaunchSequence {
             feedSec = 0;
         }
         feedSec += dtSec;
-        if (ShootTuning.STUCK_RECOVERY_ENABLED && feedSec > ShootTuning.STUCK_TIMEOUT_SEC) {
+        if (LaunchTuning.STUCK_RECOVERY_ENABLED && feedSec > LaunchTuning.STUCK_TIMEOUT_SEC) {
             return startUnjam(beamBlocked);
         }
         return state;
     }
 
     private State startUnjam(boolean beamBlocked) {
-        if (!ShootTuning.STUCK_RECOVERY_ENABLED) {
+        if (!LaunchTuning.STUCK_RECOVERY_ENABLED) {
             state = State.FEEDING;
             return state;
         }
-        if (unjamsThisBall >= ShootTuning.MAX_UNJAMS_PER_BALL) {
+        if (unjamsThisBall >= LaunchTuning.MAX_UNJAMS_PER_BALL) {
             state = State.STUCK;
             return state;
         }
@@ -274,7 +341,30 @@ public class LaunchSequence {
         ballPending = false;
         unjamsThisBall = 0;
         prestaging = false;
+        intakeReversing = false;
+        loadWaitSec = 0;
+        intakeUnjamsThisBall = 0;
         if (state != State.IDLE && state != State.HOLDING) state = State.IDLE;
+    }
+
+    /** True while the intake should run at INTAKE_UNJAM_POWER (reverse) to free a jammed ball. */
+    public boolean isIntakeReversing() {
+        return intakeReversing;
+    }
+
+    /** Total intake jam-clear reverses this OpMode. */
+    public int getIntakeUnjams() {
+        return intakeUnjams;
+    }
+
+    /** Intake jam-clear reverses while waiting for the current ball. */
+    public int getIntakeUnjamsThisBall() {
+        return intakeUnjamsThisBall;
+    }
+
+    /** An intake jam-clear reverse started in the last {@link #update}. */
+    public boolean didIntakeUnjamStartThisLoop() {
+        return intakeUnjamThisLoop;
     }
 
     public State getState() {

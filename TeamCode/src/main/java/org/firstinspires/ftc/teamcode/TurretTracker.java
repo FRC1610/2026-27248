@@ -24,8 +24,24 @@ package org.firstinspires.ftc.teamcode;
  *       turret waits at the end the target will come around to while the robot keeps turning, and
  *       the Limelight picks up the track when it comes into view.
  *   <li><b>Manual override:</b> a stick input turns the turret directly; the new direction is
- *       then held on the field.
+ *       then held on the field. Pushing the stick past a limit for TURRET_MANUAL_WRAP_DWELL_SEC
+ *       swings the turret around to the other end and keeps going the same way, the same as when
+ *       the robot spins in place.
+ *   <li><b>Search</b> (optional input to {@link #update}): a second stick that turns the turret
+ *       like the manual override, but only until a target is seen. It then stops working until
+ *       the target has been out of view for TURRET_TARGET_LOST_TIMEOUT_SEC, the Limelight stops
+ *       sending data, or a new tracker is made (tracking toggled off and on). Used to find the
+ *       goal when the robot is sitting sideways to it.
+ *   <li><b>Launch on the move</b> (LOTM_ENABLED, only with {@link #setTranslation} and a known
+ *       goal distance): the robot's sideways motion is added each loop so the aim keeps
+ *       following the goal while the robot drives or is pushed (the Pinpoint assist above only
+ *       covers turning). The turret is also aimed ahead of the goal by
+ *       asin(v_sideways / LOTM_BALL_SPEED_IPS), so the ball, which keeps the robot's velocity,
+ *       still goes in. Range change toward/away from the goal is not corrected.
  * </ul>
+ *
+ * <p>{@link #getAimAngleDeg()} is the estimated goal direction; the turret is commanded to the
+ * goal direction plus {@link #getLeadDeg()}.
  *
  * <p>Until a target has been seen (or the turret moved manually) the turret holds its starting
  * position. The servo has no position feedback, so the last commanded angle is used as the
@@ -65,6 +81,18 @@ public class TurretTracker {
     /** True from a big swing (wrap) until its holdoff runs out. */
     private boolean swinging = false;
     private State state = State.WAITING_FOR_TARGET;
+    // Launch on the move: robot velocity (robot frame) and goal distance from setTranslation.
+    private double forwardIps = 0;
+    private double leftIps = 0;
+    private double goalDistanceIn = Double.NaN;
+    /** Lead (deg, CCW+) added to the goal direction in the last update. */
+    private double leadDeg = 0;
+    /** Search stick locked out: a target has been seen and not lost since. */
+    private boolean searchLocked = false;
+    /** Time since the target was last visible (s). */
+    private double targetNotSeenSec = 0;
+    /** How long the manual stick has been pushing the turret against a limit (s). */
+    private double manualAtLimitSec = 0;
 
     /** @param startPosition servo position the turret is at when tracking starts */
     public TurretTracker(double startPosition) {
@@ -107,6 +135,20 @@ public class TurretTracker {
     }
 
     /**
+     * Launch on the move: robot velocity and goal distance for the next {@link #update} (see
+     * {@link LaunchOnTheMove}). Not calling it (or a NaN distance) leaves the turret as before.
+     *
+     * @param forwardIps robot velocity along its front (in/s)
+     * @param leftIps    robot velocity toward its left side (in/s)
+     * @param distanceIn distance to the goal (in), NaN if unknown
+     */
+    public void setTranslation(double forwardIps, double leftIps, double distanceIn) {
+        this.forwardIps = Double.isFinite(forwardIps) ? forwardIps : 0;
+        this.leftIps = Double.isFinite(leftIps) ? leftIps : 0;
+        this.goalDistanceIn = distanceIn;
+    }
+
+    /**
      * Call instead of {@link #update} while the Limelight is not sending data. Forgets the
      * target and returns the servo position for the home position (TURRET_HOLD_POSITION, the
      * INIT position, unless another was given; kept within the limits). When data returns,
@@ -120,6 +162,8 @@ public class TurretTracker {
         lastFrameStampNanos = Long.MIN_VALUE;
         swinging = false;
         lastHeadingDeg = Double.NaN;
+        searchLocked = false;
+        targetNotSeenSec = 0;
         state = State.LIMELIGHT_LOST;
         return angleToPosition(commandedDeg);
     }
@@ -147,7 +191,34 @@ public class TurretTracker {
      */
     public double update(double headingRad, boolean targetVisible, double txDeg,
                          long frameStampNanos, double manualInput, double dtSec) {
+        return update(headingRad, targetVisible, txDeg, frameStampNanos, manualInput, 0, dtSec);
+    }
+
+    /**
+     * {@link #update(double, boolean, double, long, double, double)} plus a search stick.
+     *
+     * @param searchInput -1..1, positive turns the turret counter-clockwise (left); used only
+     *                    while no target has been seen (see {@link #isSearchLocked()}) and the
+     *                    manual input is in its deadband
+     */
+    public double update(double headingRad, boolean targetVisible, double txDeg,
+                         long frameStampNanos, double manualInput, double searchInput,
+                         double dtSec) {
         dtSec = Math.max(0, Math.min(dtSec, 0.1));
+
+        // Search lockout: seeing the target locks the search stick out; losing it for
+        // TURRET_TARGET_LOST_TIMEOUT_SEC hands it back. Checked before the stick is read, so the
+        // loop that first sees the target is already a vision loop.
+        if (targetVisible) {
+            searchLocked = true;
+            targetNotSeenSec = 0;
+        } else {
+            targetNotSeenSec += dtSec;
+            if (targetNotSeenSec >= Constants.TURRET_TARGET_LOST_TIMEOUT_SEC) searchLocked = false;
+        }
+        if (Math.abs(manualInput) <= Constants.TURRET_MANUAL_DEADBAND && !searchLocked) {
+            manualInput = searchInput;
+        }
 
         // Robot rotation since the last loop (deg, CCW+), from the Pinpoint.
         double rotationDeg = 0;
@@ -163,6 +234,17 @@ public class TurretTracker {
         double turretNowDeg = commandedDeg - rotationDeg;
         if (hasAim) aimDeg -= rotationDeg;
 
+        // Launch on the move: the goal direction also changes as the robot moves sideways to it.
+        // For a goal at bearing b and distance d (robot frame, x forward, y left), moving at
+        // (vf, vl) turns the bearing at (sin(b) * vf - cos(b) * vl) / d rad/s.
+        boolean motionKnown = LaunchTuning.LOTM_ENABLED && Double.isFinite(goalDistanceIn)
+                && goalDistanceIn >= Constants.LOTM_MIN_DISTANCE_IN;
+        if (hasAim && motionKnown) {
+            double b = Math.toRadians(aimDeg);
+            double rateRad = (Math.sin(b) * forwardIps - Math.cos(b) * leftIps) / goalDistanceIn;
+            aimDeg += Math.toDegrees(rateRad) * dtSec;
+        }
+
         // Use each Limelight frame at most once, and only after the turret has settled from the
         // previous correction. Frames that arrive while waiting are skipped (but remembered), so
         // the next correction uses a frame taken after the turret stopped moving.
@@ -174,17 +256,41 @@ public class TurretTracker {
                 && visionHoldoffSec == 0;
         boolean correcting = false;
 
-        if (Math.abs(manualInput) > Constants.TURRET_MANUAL_DEADBAND) {
-            aimDeg = commandedDeg + manualInput * Constants.TURRET_MANUAL_RATE_DEG_PER_SEC * dtSec;
+        boolean manual = Math.abs(manualInput) > Constants.TURRET_MANUAL_DEADBAND;
+        if (!manual) manualAtLimitSec = 0;
+        if (manual) {
+            // The stick moves the turret; the goal direction is what it points at minus the lead.
+            // Past a limit, the turret stops there; held past it for TURRET_MANUAL_WRAP_DWELL_SEC,
+            // it swings around to the other end (the same direction, just past the gap).
+            double wantedDeg = commandedDeg
+                    + manualInput * Constants.TURRET_MANUAL_RATE_DEG_PER_SEC * dtSec;
+            boolean pastMax = wantedDeg > maxAngleDeg;
+            boolean pastMin = wantedDeg < minAngleDeg;
+            if (pastMax || pastMin) {
+                manualAtLimitSec += dtSec;
+                if (manualAtLimitSec >= Constants.TURRET_MANUAL_WRAP_DWELL_SEC) {
+                    wantedDeg = pastMax ? minAngleDeg : maxAngleDeg;
+                    manualAtLimitSec = 0;
+                } else {
+                    wantedDeg = pastMax ? maxAngleDeg : minAngleDeg;
+                }
+            } else {
+                manualAtLimitSec = 0;
+            }
+            aimDeg = wantedDeg - leadDeg;
             hasAim = true;
             visionHoldoffSec = Constants.TURRET_VISION_SETTLE_SEC;
             state = State.MANUAL;
         } else if (visionUsable) {
             // Camera turns with the turret: target to the right (tx > 0) = turret too far left,
-            // so turn clockwise (negative angle).
+            // so turn clockwise (negative angle). The goal is at turretNowDeg + errorDeg; move
+            // the goal-direction estimate part of the way there. (With no lead, the estimate is
+            // where the turret points, so this is the same as correcting the turret by tx.)
             double errorDeg = -Constants.TURRET_TX_SIGN * txDeg;
-            if (Math.abs(errorDeg) < Constants.TURRET_TX_DEADBAND_DEG) errorDeg = 0;
-            aimDeg = turretNowDeg + Constants.TURRET_VISION_GAIN * errorDeg;
+            double baseDeg = hasAim ? aimDeg : turretNowDeg;
+            double residualDeg = wrap180(turretNowDeg + errorDeg - baseDeg);
+            if (Math.abs(residualDeg) < Constants.TURRET_TX_DEADBAND_DEG) residualDeg = 0;
+            aimDeg = baseDeg + Constants.TURRET_VISION_GAIN * residualDeg;
             hasAim = true;
             correcting = true;
             state = State.TRACKING;
@@ -197,7 +303,20 @@ public class TurretTracker {
             state = State.HOLDING;
         }
 
-        double targetDeg = reachableAngle(aimDeg, rotationDeg, dtSec);
+        // Lead: the ball keeps the robot's sideways velocity v_perp (CCW+ across the line to the
+        // goal), so aim asin(v_perp / ball speed) the other way to cancel it.
+        double lead = 0;
+        if (motionKnown && LaunchTuning.LOTM_BALL_SPEED_IPS > 0) {
+            double b = Math.toRadians(aimDeg);
+            double vPerp = -Math.sin(b) * forwardIps + Math.cos(b) * leftIps;
+            double ratio = clamp(LaunchTuning.LOTM_LEAD_GAIN * vPerp
+                    / LaunchTuning.LOTM_BALL_SPEED_IPS, -0.9, 0.9);
+            lead = clamp(-Math.toDegrees(Math.asin(ratio)),
+                    -LaunchTuning.LOTM_MAX_LEAD_DEG, LaunchTuning.LOTM_MAX_LEAD_DEG);
+        }
+        leadDeg = lead;
+
+        double targetDeg = reachableAngle(aimDeg + lead, rotationDeg, dtSec);
         double moveDeg = Math.abs(targetDeg - commandedDeg);
         double travelSec = moveDeg / Constants.TURRET_SWING_SPEED_DEG_PER_SEC;
         if (correcting) {
@@ -258,9 +377,19 @@ public class TurretTracker {
         return commandedDeg;
     }
 
-    /** Where the tracker wants the turret to point (deg, CCW+), before limits. */
+    /** Estimated goal direction (deg, CCW+, robot frame), before lead and limits. */
     public double getAimAngleDeg() {
         return aimDeg;
+    }
+
+    /** Launch-on-the-move lead (deg, CCW+) added to the goal direction in the last update. */
+    public double getLeadDeg() {
+        return leadDeg;
+    }
+
+    /** True while the search stick is locked out (a target was seen and not lost since). */
+    public boolean isSearchLocked() {
+        return searchLocked;
     }
 
     public double getMinAngleDeg() {

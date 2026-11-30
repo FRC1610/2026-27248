@@ -1399,386 +1399,316 @@ Changes include:
 
 Additional Notes Regarding Version 3.00 (built on 17.04.13)
 
-In addition to the release changes listed below (see section labeled "Version 3.00 (built on 17.04.013)"), version 3.00 has the following important changes:
+Robot code for FTC team 27248 (FRC1610 organization), 2026–27 season.
 
-1. Version 3.00 software uses a new version of the FTC Robocol (robot protocol).  If you upgrade to v3.0 on the Robot Controller and/or Android Studio side, you must also upgrade the Driver Station software to match the new Robocol.
-2. Version 3.00 software removes the setMaxSpeed and getMaxSpeed methods from the DcMotor class.  If you have an OpMode that formerly used these methods, you will need to remove the references/calls to these methods.  Instead, v3.0 provides the max speed information through the use of motor profiles that are selected by the user during robot configuration.
-3. Version 3.00 software currently does not have a mechanism to disable extra i2c sensors.  We hope to re-introduce this function with a release in the near future.
+- **Built on:** FTC SDK 12.0, Android Studio and Java.
+- **Robot:** a Control Hub plus an Expansion Hub.
+- **Where the team's code lives:** `TeamCode/`.
+- **Do not edit:** `FtcRobotController/`, the stock SDK app, unless upgrading the SDK.
 
-**************************************************************************************
+For the FTC SDK itself (installing, deploying, release notes) see the
+[FTC docs](https://ftc-docs.firstinspires.org/) and the
+[FtcRobotController repo](https://github.com/FIRST-Tech-Challenge/FtcRobotController).
 
-## Version 3.00 (built on 17.04.13)
+## Libraries
 
-*** Use this version of the software at YOUR OWN RISK!!! ***
+| Library | Version | Used for |
+| --- | --- | --- |
+| FTC SDK | 12.0.0 | Robot Controller app, hardware |
+| [Pedro Pathing](https://pedropathing.com/) (`revhub`, `tuning`) | 3.0.2 / 1.0.3 | Autonomous path following |
+| Pedro Ivy | 1.1.1 | Command scheduler for autonomous routines |
+| [Panels](https://panels.bylazar.com/) (`fullpanels`) | 1.0.20 | Live telemetry, graphs, tunable values |
 
-This software is being released as an "alpha" version.  Use this version at your own risk!
+Panels runs on the robot at **http://192.168.43.1:8001** while connected to the robot's Wi-Fi.
 
-This pre-release software contains SIGNIFICANT changes, including changes to the Wi-Fi Direct pairing mechanism, rewrites of the I2C sensor classes, changes to the USB/FTDI layer, and the introduction of support for the REV Robotics Expansion Hub and the REV Robotics color-range-light sensor.  These changes were implemented to improve the reliability and resiliency of the FTC control system.
+## Building and deploying
 
-Please note, however, that version 3.00 is considered "alpha" code.  This code is being released so that the FIRST community will have an opportunity to test the new REV Expansion Hub electronics module when it becomes available in May.  The developers do not recommend using this code for critical applications (i.e., competition use).
+```powershell
+.\gradlew.bat :TeamCode:assembleDebug
+```
 
-*** Use this version of the software at YOUR OWN RISK!!! ***
+Deploy from Android Studio (Run ▶ with the Control Hub connected over USB or Wi-Fi adb at
+`192.168.43.1:5555`).
 
-Changes include:
- * Major rework of sensor-related infrastructure.  Includes rewriting sensor classes to implement synchronous I2C communication.
- * Fix to reset Autonomous timer back to 30 seconds.
- * Implementation of specific motor profiles for approved 12V motors (includes Tetrix, AndyMark, Matrix and REV models).
- * Modest improvements to enhance Wi-Fi P2P pairing.
- * Fixes telemetry log addition race.
- * Publishes all the sources (not just a select few).
- * Includes Block programming improvements
-    - Addition of optimized Vuforia blocks.
-    - Auto scrollbar to projects and sounds pages.
-    - Fixed blocks paste bug.
-    - Blocks execute after while-opModeIsActive loop (to allow for cleanup before exiting OpMode).
-    - Added gyro integratedZValue block.
-    - Fixes bug with projects page for Firefox browser.
-    - Added IsSpeaking block to AndroidTextToSpeech.
- * Implements support for the REV Robotics Expansion Hub
-    - Implements support for integral REV IMU (physically installed on I2C bus 0, uses same Bosch BNO055 9 axis absolute orientation sensor as Adafruit 9DOF abs orientation sensor).    - Implements support for REV color/range/light sensor.
-    - Provides support to update Expansion Hub firmware through FTC SDK.
-    - Detects REV firmware version and records in log file.
-    - Includes support for REV Control Hub (note that the REV Control Hub is not yet approved for FTC use).
-    - Implements FTC Blocks programming support for REV Expansion Hub and sensor hardware.
-    - Detects and alerts when I2C device disconnect.
+## Code layout (`TeamCode/src/main/java/org/firstinspires/ftc/teamcode/`)
 
-## Version 2.62 (built on 17.01.07)
-  * Added null pointer check before calling modeToByte() in finishModeSwitchIfNecessary method for ModernRoboticsUsbDcMotorController class.
-  * Changes to enhance Modern Robotics USB protocol robustness.
+| File / folder | What it is |
+| --- | --- |
+| `Constants.java` | All robot constants: speeds, RPMs, servo presets, pipelines, auto timing |
+| `LaunchTuning.java` | Flywheel PIDF, RPM and launch-sequence timings, editable live in Panels > Configurables |
+| `RobotHardware.java` | Hardware map, drive, mechanisms, Pinpoint, IMU, Limelight, switches |
+| `LaunchSequence.java` | Load / feed / shot-detect / unjam state machine shared by TeleOp and auto |
+| `AutoLauncher.java` | Autonomous launch: turret swing, aim, LaunchSequence, empty confirmation |
+| `TurretTracker.java`, `TurretDirection.java` | Limelight + heading turret aiming; FORWARD / REVERSE presets |
+| `FlywheelVoltageComp.java` | Scales flywheel PIDF by battery voltage |
+| `HeadingFusion.java`, `HeadingMonitor.java`, `HeadingLog.java` | Pinpoint heading with IMU backup, dropout logging |
+| `AutoHandoff.java` | Passes heading, turret and wedge state from auto to TeleOp |
+| `LaunchLog.java` | Per-step and per-shot CSV logs |
+| `RobotLights.java`, `Prism/` | goBILDA Prism LED status lights |
+| `teleop/MainTeleOp.java` | **Main 2026** — competition TeleOp |
+| `auto/FullAuto.java` | **Full Auto** — competition autonomous (PRIMARY / SECONDARY) |
+| `auto/LaunchFourAuto.java` | **Launch 4 (no drive)** — launch the preloads only |
+| `teleop/*Test.java`, `LauncherTuning`, `PrismLightSetup` | Bench / setup tools |
+| `pedro/` | Pedro Pathing constants and tuning OpModes |
 
-## Version 2.61 (released on 16.12.19)
-  * Blocks Programming mode changes:
-     - Fix to correct issue when an exception was thrown because an OpticalDistanceSensor object appears twice in the hardware map (the second time as a LightSensor).
+## Hardware map
 
-## Version 2.6 (released on 16.12.16)
-  * Fixes for Gyro class:
-     - Improve (decrease) sensor refresh latency.
-     - fix isCalibrating issues.
-  * Blocks Programming mode changes:
-     - Blocks now ignores a device in the configuration xml if the name is empty. Other devices work in configuration work fine.
+Names must match the robot configuration on the Control Hub exactly.
 
-## Version 2.5 (internal release on released on 16.12.13)
-  * Blocks Programming mode changes:
-     - Added blocks support for AdafruitBNO055IMU.
-     - Added Download OpMode button to FtcBocks.html.
-     - Added support for copying blocks in one OpMode and pasting them in an other OpMode. The clipboard content is stored on the phone, so the programming mode server must be running.
-     - Modified Utilities section of the toolbox.
-     - In Programming Mode, display information about the active connections.
-     - Fixed paste location when workspace has been scrolled.
-     - Added blocks support for the android Accelerometer.
-     - Fixed issue where Blocks Upload OpMode truncated name at first dot.
-     - Added blocks support for Android SoundPool.
-     - Added type safety to blocks for Acceleration.
-     - Added type safety to blocks for AdafruitBNO055IMU.Parameters.
-     - Added type safety to blocks for AnalogInput.
-     - Added type safety to blocks for AngularVelocity.
-     - Added type safety to blocks for Color.
-     - Added type safety to blocks for ColorSensor.
-     - Added type safety to blocks for CompassSensor.
-     - Added type safety to blocks for CRServo.
-     - Added type safety to blocks for DigitalChannel.
-     - Added type safety to blocks for ElapsedTime.
-     - Added type safety to blocks for Gamepad.
-     - Added type safety to blocks for GyroSensor.
-     - Added type safety to blocks for IrSeekerSensor.
-     - Added type safety to blocks for LED.
-     - Added type safety to blocks for LightSensor.
-     - Added type safety to blocks for LinearOpMode.
-     - Added type safety to blocks for MagneticFlux.
-     - Added type safety to blocks for MatrixF.
-     - Added type safety to blocks for MrI2cCompassSensor.
-     - Added type safety to blocks for MrI2cRangeSensor.
-     - Added type safety to blocks for OpticalDistanceSensor.
-     - Added type safety to blocks for Orientation.
-     - Added type safety to blocks for Position.
-     - Added type safety to blocks for Quaternion.
-     - Added type safety to blocks for Servo.
-     - Added type safety to blocks for ServoController.
-     - Added type safety to blocks for Telemetry.
-     - Added type safety to blocks for Temperature.
-     - Added type safety to blocks for TouchSensor.
-     - Added type safety to blocks for UltrasonicSensor.
-     - Added type safety to blocks for VectorF.
-     - Added type safety to blocks for Velocity.
-     - Added type safety to blocks for VoltageSensor.
-     - Added type safety to blocks for VuforiaLocalizer.Parameters.
-     - Added type safety to blocks for VuforiaTrackable.
-     - Added type safety to blocks for VuforiaTrackables.
-     - Added type safety to blocks for enums in AdafruitBNO055IMU.Parameters.
-     - Added type safety to blocks for AndroidAccelerometer, AndroidGyroscope, AndroidOrientation, and AndroidTextToSpeech.
+| Name | Type | Purpose |
+| --- | --- | --- |
+| `leftFront`, `leftBack`, `rightFront`, `rightBack` | DcMotorEx | Mecanum drive (right side reversed) |
+| `intakeLeft`, `intakeRight` | DcMotorEx | Intake rollers (left reversed) |
+| `uptake` | DcMotorEx | Uptake (closed-loop RPM) |
+| `flywheel` | DcMotorEx | Launcher flywheel (hub velocity PIDF, FLOAT) |
+| `turret` | Servo (Axon, full-range PWM) | Turret aim |
+| `flowerWedgeLeft`, `flowerWedgeRight` | Servo | Flower wedge (right reversed), UP / DOWN presets |
+| `indexBeam1` | Digital | Beam break at the uptake (ball present) |
+| `allianceToggle` | Digital | Alliance switch: LOW = Red, HIGH = Blue |
+| `startPositionToggle` | Digital | Start switch: LOW = Audience, HIGH = Scoring |
+| `pinpoint` | goBILDA Pinpoint (I2C, run at 100 kHz) | Odometry and heading |
+| `imu` | Control Hub IMU | Heading backup |
+| `limelight` | Limelight 3A | AprilTag aiming and target distance |
+| `prism` | goBILDA Prism (I2C, optional) | Status lights |
 
-## Version 2.4 (released on 16.11.13)
-  * Fix to avoid crashing for nonexistent resources.
-  * Blocks Programming mode changes:
-     - Added blocks to support OpenGLMatrix, MatrixF, and VectorF.
-     - Added blocks to support AngleUnit, AxesOrder, AxesReference, CameraDirection, CameraMonitorFeedback, DistanceUnit, and TempUnit.
-     - Added blocks to support Acceleration.
-     - Added blocks to support LinearOpMode.getRuntime.
-     - Added blocks to support MagneticFlux and Position.
-     - Fixed typos.
-     - Made blocks for ElapsedTime more consistent with other objects.
-     - Added blocks to support Quaternion, Velocity, Orientation, AngularVelocity.
-     - Added blocks to support VuforiaTrackables, VuforiaTrackable, VuforiaLocalizer, VuforiaTrackableDefaultListener.
-     - Fixed a few blocks.
-     - Added type checking to new blocks.
-     - Updated to latest blockly.
-     - Added default variable blocks to navigation and matrix blocks.
-     - Fixed toolbox entry for openGLMatrix_rotation_withAxesArgs.
-     - When user downloads Blocks-generated OpMode, only the .blk file is downloaded.
-     - When user uploads Blocks-generated OpMode (.blk file), Javascript code is auto generated.
-     - Added DbgLog support.
-     - Added logging when a blocks file is read/written.
-     - Fixed bug to properly render blocks even if missing devices from configuration file.
-     - Added support for additional characters (not just alphanumeric) for the block file names (for download and upload).
-     - Added support for OpMode flavor (“Autonomous” or “TeleOp”) and group.
-  * Changes to Samples to prevent tutorial issues.
-  * Incorporated suggested changes from public pull 216 (“Replace .. paths”).
-  * Remove Servo Glitches when robot stopped.
-  * if user hits “Cancels” when editing a configuration file, clears the unsaved changes and reverts to original unmodified configuration.
-  * Added log info to help diagnose why the Robot Controller app was terminated (for example, by watch dog function).
-  * Added ability to transfer log from the controller.
-  * Fixed inconsistency for AngularVelocity
-  * Limit unbounded growth of data for telemetry.  If user does not call telemetry.update() for LinearOpMode in a timely manner, data added for telemetry might get lost if size limit is exceeded.
+## Driver controls — Main 2026
 
-## Version 2.35 (released on 16.10.06)
-  * Blockly programming mode - Removed unnecesary idle() call from blocks for new project.
+Drive is field-centric. Heading comes from the Pinpoint, with the IMU as backup. With no heading
+at all the robot drives robot-centric.
 
-## Version 2.30 (released on 16.10.05)
-  * Blockly programming mode:
-     - Mechanism added to save Blockly OpModes from Programming Mode Server onto local device
-     - To avoid clutter, blocks are displayed in categorized folders
-     - Added support for DigitalChannel
-     - Added support for ModernRoboticsI2cCompassSensor
-     - Added support for ModernRoboticsI2cRangeSensor
-     - Added support for VoltageSensor
-     - Added support for AnalogInput
-     - Added support for AnalogOutput
-     - Fix for CompassSensor setMode block
-  * Vuforia
-     - Fix deadlock / make camera data available while Vuforia is running.
-     - Update to Vuforia 6.0.117 (recommended by Vuforia and Google to close security loophole).
-  * Fix for autonomous 30 second timer bug (where timer was in effect, even though it appeared to have timed out).
-  * opModeIsActive changes to allow cleanup after OpMode is stopped (with enforced 2 second safety timeout).
-  * Fix to avoid reading i2c twice.
-  * Updated sample OpModes.
-  * Improved logging and fixed intermittent freezing.
-  * Added digital I/O sample.
-  * Cleaned up device names in sample OpModes to be consistent with Pushbot guide.
-  * Fix to allow use of IrSeekerSensorV3.
+### Gamepad 1 (driver)
 
-## Version 2.20 (released on 16.09.08)
-  * Support for Modern Robotics Compass Sensor.
-  * Support for Modern Robotics Range Sensor.
-  * Revise device names for Pushbot templates to match the names used in Pushbot guide.
-  * Fixed bug so that IrSeekerSensorV3 device is accessible as IrSeekerSensor in hardwareMap.
-  * Modified computer vision code to require an individual Vuforia license (per legal requirement from PTC).
-  * Minor fixes.
-  * Blockly enhancements:
-     - Support for Voltage Sensor.
-     - Support for Analog Input.
-     - Support for Analog Output.
-     - Support for Light Sensor.
-     - Support for Servo Controller.
+| Control | Action |
+| --- | --- |
+| Left stick | Drive (translate) |
+| Right stick X | Rotate |
+| Left stick button | Toggle full / slow speed (0.85 / 0.5) |
+| START | Heading reset: line up back to the wall, front facing the drivers' left, then press |
 
-## Version 2.10 (released on 16.09.03)
- * Support for Adafruit IMU.
- * Improvements to ModernRoboticsI2cGyro class
-    - Block on reset of z axis.
-    - isCalibrating() returns true while gyro is calibration.
- * Updated sample gyro program.
- * Blockly enhancements
-    - support for android.graphics.Color.
-    - added support for ElapsedTime.
-    - improved look and legibility of blocks.
-    - support for compass sensor.
-    - support for ultrasonic sensor.
-    - support for IrSeeker.
-    - support for LED.
-    - support for color sensor.
-    - support for CRServo
-    - prompt user to configure robot before using programming mode.
- * Provides ability to disable audio cues.
- * various bug fixes and improvements.
+### Gamepad 2 (operator)
 
-## Version 2.00 (released on 16.08.19)
- * This is the new release for the upcoming 2016-2017 FIRST Tech Challenge Season.
- * Channel change is enabled in the FTC Robot Controller app for Moto G 2nd and 3rd Gen phones.
- * Users can now use annotations to register/disable their OpModes.
- * Changes in the Android SDK, JDK and build tool requirements (minsdk=19, java 1.7, build tools 23.0.3).
- * Standardized units in analog input.
- * Cleaned up code for existing analog sensor classes.
- * setChannelMode and getChannelMode were REMOVED from the DcMotorController class.  This is important - we no longer set the motor modes through the motor controller.
- * setMode and getMode were added to the DcMotor class.
- * ContinuousRotationServo class has been added to the FTC SDK.
- * Range.clip() method has been overloaded so it can support this operation for int, short and byte integers.
- * Some changes have been made (new methods added) on how a user can access items from the hardware map.
- * Users can now set the zero power behavior for a DC motor so that the motor will brake or float when power is zero.
- * Prototype Blockly Programming Mode has been added to FTC Robot Controller.  Users can place the Robot Controller into this mode, and then use a device (such as a laptop) that has a Javascript enabled browser to write Blockly-based OpModes directly onto the Robot Controller.
- * Users can now configure the robot remotely through the FTC Driver Station app.
- * Android Studio project supports Android Studio 2.1.x and compile SDK Version 23 (Marshmallow).
- * Vuforia Computer Vision SDK integrated into FTC SDK.  Users can use sample vision targets to get localization information on a standard FTC field.
- * Project structure has been reorganized so that there is now a TeamCode package that users can use to place their local/custom OpModes into this package.
- * Inspection function has been integrated into the FTC Robot Controller and Driver Station Apps (Thanks Team HazMat… 9277 & 10650!).
- * Audio cues have been incorporated into FTC SDK.
- * Swap mechanism added to FTC Robot Controller configuration activity.  For example, if you have two motor controllers on a robot, and you misidentified them in your configuration file, you can use the Swap button to swap the devices within the configuration file (so you do not have to manually re-enter in the configuration info for the two devices).
- * Fix mechanism added to all user to replace an electronic module easily.  For example, suppose a servo controller dies on your robot. You replace the broken module with a new module, which has a different serial number from the original servo controller.  You can use the Fix button to automatically reconfigure your configuration file to use the serial number of the new module.
- * Improvements made to fix resiliency and responsiveness of the system.
- * For LinearOpMode the user now must for a telemetry.update() to update the telemetry data on the driver station.  This update() mechanism ensures that the driver station gets the updated data properly and at the same time.
- * The Auto Configure function of the Robot Controller is now template based.  If there is a commonly used robot configuration, a template can be created so that the Auto Configure mechanism can be used to quickly configure a robot of this type.
- * The logic to detect a runaway OpMode (both in the LinearOpMode and OpMode types) and to abort the run, then auto recover has been improved/implemented.
- * Fix has been incorporated so that Logitech F310 gamepad mappings will be correct for Marshmallow users.
+| Control | Action |
+| --- | --- |
+| A (hold) | Launch: turns the flywheel on and feeds one ball at a time while held |
+| B | Flywheel on / off (off also cancels A until released) |
+| X | Turret tracking on / off (off = hold position) |
+| Y | Flower wedge UP / DOWN |
+| Right trigger / left trigger | Intake forward / reverse |
+| Left stick X | Turret search while tracking: turns the turret until the goal is seen, then locks out until the goal is lost for 1 s or tracking is toggled. Pushing past a limit swings to the other end |
+| BACK | Launch on the move on / off |
+| D-pad up / down | Flywheel RPM ± 25 |
+| D-pad right / left | Uptake feed speed ± 5 % |
+| Right bumper (hold) | Emergency: intake + uptake full forward |
+| Left bumper (hold) | Emergency: intake + uptake full reverse |
 
-## Release 16.07.08
+### Lights (Prism)
 
- * For the ftc_app project, the gradle files have been modified to support Android Studio 2.1.x.
+The strip is 48 LEDs in segments of 6 + 6 + 12 + 6 + 6 + 12. The main state shows on the whole
+strip; a warning blinks on top of the two 12-LED segments.
 
-## Release 16.03.30
+| Lights (whole strip) | Meaning |
+| --- | --- |
+| Yellow snakes | Idle (no ball, flywheel off); also at power-on |
+| Red / blue snakes | Alliance (INIT, or flywheel on with no ball) |
+| Purple snakes | Ball loaded, flywheel not at speed |
+| Green snakes | Ball loaded, flywheel at speed, turret aimed (or tracking off) |
+| Green pulse | Ball loaded, flywheel at speed, tracking on but turret not on the goal (within 3°) |
+| Police lights | Launch sequence active |
 
- * For the MIT App Inventor, the design blocks have new icons that better represent the function of each design component.
- * Some changes were made to the shutdown logic to ensure the robust shutdown of some of our USB services.
- * A change was made to LinearOpMode so as to allow a given instance to be executed more than once, which is required for the App Inventor.
- * Javadoc improved/updated.
+| Warning (12-LED segments, blinking, 75 % brightness) | Meaning |
+| --- | --- |
+| Pink | Endgame: last 10 s of TeleOp (110–120 s after START) |
+| Red / white | Ball stuck: release A or hold LB to clear |
+| Orange | No heading: driving robot-centric; reset the heading (GP1 START) |
+| White | Limelight not sending data |
 
-## Release 16.03.09
+Only the highest warning shows, in the order above. After changing the Artboards, run
+**Prism Light Setup** once (press A) to save them to the Prism; the green pulse is Artboard 6.
 
- * Changes made to make the FTC SDK synchronous (significant change!)
-    - waitOneFullHardwareCycle() and waitForNextHardwareCycle() are no longer needed and have been deprecated.
-    - runOpMode() (for a LinearOpMode) is now decoupled from the system's hardware read/write thread.
-    - loop() (for an OpMode) is now decoupled from the system's hardware read/write thread.
-    - Methods are synchronous.
-    - For example, if you call setMode(DcMotorController.RunMode.RESET_ENCODERS) for a motor, the encoder is guaranteed to be reset when the method call is complete.
-    - For legacy module (NXT compatible), user no longer has to toggle between read and write modes when reading from or writing to a legacy device.
- * Changes made to enhance reliability/robustness during ESD event.
- * Changes made to make code thread safe.
- * Debug keystore added so that user-generated robot controller APKs will all use the same signed key (to avoid conflicts if a team has multiple developer laptops for example).
- * Firmware version information for Modern Robotics modules are now logged.
- * Changes made to improve USB comm reliability and robustness.
- * Added support for voltage indicator for legacy (NXT-compatible) motor controllers.
- * Changes made to provide auto stop capabilities for OpModes.
-    - A LinearOpMode class will stop when the statements in runOpMode() are complete.  User does not have to push the stop button on the driver station.
-    - If an OpMode is stopped by the driver station, but there is a run away/uninterruptible thread persisting, the app will log an error message then force itself to crash to stop the runaway thread.
- * Driver Station UI modified to display lowest measured voltage below current voltage (12V battery).
- * Driver Station UI modified to have color background for current voltage (green=good, yellow=caution, red=danger, extremely low voltage).
- * javadoc improved (edits and additional classes).
- * Added app build time to About activity for driver station and robot controller apps.
- * Display local IP addresses on Driver Station About activity.
- * Added I2cDeviceSynchImpl.
- * Added I2cDeviceSync interface.
- * Added seconds() and milliseconds() to ElapsedTime for clarity.
- * Added getCallbackCount() to I2cDevice.
- * Added missing clearI2cPortActionFlag.
- * Added code to create log messages while waiting for LinearOpMode shutdown.
- * Fix so Wi-Fi Direct Config activity will no longer launch multiple times.
- * Added the ability to specify an alternate i2c address in software for the Modern Robotics gyro.
+## Autonomous — Full Auto
 
-## Release 16.02.09
+Set the two switches before INIT. The Driver Station shows the alliance, starting side,
+the routine that will run, the Limelight pipelines and the park timeout.
 
- * Improved battery checker feature so that voltage values get refreshed regularly (every 250 msec) on Driver Station (DS) user interface.
- * Improved software so that Robot Controller (RC) is much more resilient and “self-healing” to USB disconnects:
-    - If user attempts to start/restart RC with one or more module missing, it will display a warning but still start up.
-    - When running an OpMode, if one or more modules gets disconnected, the RC & DS will display warnings,and robot will keep on working in spite of the missing module(s).
-    - If a disconnected module gets physically reconnected the RC will auto detect the module and the user will regain control of the recently connected module.
-    - Warning messages are more helpful (identifies the type of module that’s missing plus its USB serial number).
- * Code changes to fix the null gamepad reference when users try to reference the gamepads in the init() portion of their OpMode.
- * NXT light sensor output is now properly scaled.  Note that teams might have to readjust their light threshold values in their OpModes.
- * On DS user interface, gamepad icon for a driver will disappear if the matching gamepad is disconnected or if that gamepad gets designated as a different driver.
- * Robot Protocol (ROBOCOL) version number info is displayed in About screen on RC and DS apps.
- * Incorporated a display filter on pairing screen to filter out devices that don’t use the “<TEAM NUMBER>-“ format. This filter can be turned off to show all Wi-Fi Direct devices.
- * Updated text in License file.
- * Fixed formatting error in OpticalDistanceSensor.toString().
- * Fixed issue on with a blank (“”) device name that would disrupt Wi-Fi Direct Pairing.
- * Made a change so that the Wi-Fi info and battery info can be displayed more quickly on the DS upon connecting to RC.
- * Improved javadoc generation.
- * Modified code to make it easier to support language localization in the future.
+| Switches | Routine |
+| --- | --- |
+| Blue Scoring, Red Audience | **PRIMARY** — launch preloads, collect flower 1, launch, collect flower 2, launch, park right |
+| Blue Audience, Red Scoring | **SECONDARY** — wait for a Limelight target (flywheel off), launch preloads, drive to park right |
 
-## Release 16.01.04
+**INIT controls (gamepad 1):**
+- D-pad up / down: park timeout ± 1 s (default 26 s, range 5–29 s).
+- D-pad left / right: park position. This is disabled (`AUTO_PARK_POSITION_SELECT_ENABLED`) until a park-left path exists, so the robot always parks right.
 
- * Updated compileSdkVersion for apps
- * Prevent Wi-Fi from entering power saving mode
- * removed unused import from driver station
- * Corrrected "Dead zone" joystick code.
- * LED.getDeviceName and .getConnectionInfo() return null
- * apps check for ROBOCOL_VERSION mismatch
- * Fix for Telemetry also has off-by-one errors in its data string sizing / short size limitations error
- * User telemetry output is sorted.
- * added formatting variants to DbgLog and RobotLog APIs
- * code modified to allow for a long list of OpMode names.
- * changes to improve thread safety of RobocolDatagramSocket
- * Fix for "missing hardware leaves robot controller disconnected from driver station" error
- * fix for "fast tapping of Init/Start causes problems" (toast is now only instantiated on UI thread).
- * added some log statements for thread life cycle.
- * moved gamepad reset logic inside of initActiveOpMode() for robustness
- * changes made to mitigate risk of race conditions on public methods.
- * changes to try and flag when Wi-Fi Direct name contains non-printable characters.
- * fix to correct race condition between .run() and .close() in ReadWriteRunnableStandard.
- * updated FTDI driver
- * made ReadWriteRunnableStanard interface public.
- * fixed off-by-one errors in Command constructor
- * moved specific hardware implmentations into their own package.
- * moved specific gamepad implemnatations to the hardware library.
- * changed LICENSE file to new BSD version.
- * fixed race condition when shutting down Modern Robotics USB devices.
- * methods in the ColorSensor classes have been synchronized.
- * corrected isBusy() status to reflect end of motion.
- * corrected "back" button keycode.
- * the notSupported() method of the GyroSensor class was changed to protected (it should not be public).
+### Automations
+- **Park timeout:** when it runs out, the auto stops whatever it's doing and drives straight to the park pose, unless it is already on its park path.
+- **Possession guard:** a launch only counts as finished once the beam has seen no ball for 1 s after the last shot.
+  - Launches that end STUCK or TIMEOUT are retried.
+  - If the robot still isn't confirmed empty, the next collection steps are skipped, so it never holds more than 4 balls.
+- **Last launch:** turns the flywheel off and returns the turret to the hold position.
+- **Flower intake:** the flower intake paths end softly (slower, looser end conditions, with a 2 s cutoff), then the robot holds its position instead of pushing into the flower.
+- **SECONDARY start:** adds a 180° heading offset, used through TeleOp too, so leave the switches as set.
+- **Handoff to TeleOp:** heading, turret position and wedge UP/DOWN are passed to Main 2026 (valid for 120 s). Main 2026 is preselected after Full Auto.
 
-## Release 15.11.04.001
+## TeleOp automations
+- **Launch sequence (hold A):**
+  - stages a ball at the beam, waits for the flywheel to reach speed, and feeds;
+  - detects each shot by the flywheel RPM dip;
+  - reverses and re-pushes a stuck ball;
+  - the first shot after spin-up waits until the flywheel is within 50 RPM of the setpoint.
+- **Flywheel voltage compensation:** the PIDF gains are scaled by 11.7 V / filtered battery voltage. This can be switched off in Panels.
+- **Uptake interlock:** the uptake can't feed forward unless the flywheel is on and up to speed (loading to the beam is allowed).
+- **Turret tracking:** the turret aims using the Limelight tx, with heading-change assist. It returns to the hold position if the Limelight stops sending.
+- **Heading backup:** the IMU takes over when the Pinpoint drops out, and the Pinpoint heading is corrected when it comes back.
 
- * Added Support for Modern Robotics Gyro.
-  - The GyroSensor class now supports the MR Gyro Sensor.
-  - Users can access heading data (about Z axis)
-  - Users can also access raw gyro data (X, Y, & Z axes).
-  - Example MRGyroTest.java OpMode included.
- * Improved error messages
-  - More descriptive error messages for exceptions in user code.
- * Updated DcMotor API
- * Enable read mode on new address in setI2cAddress
- * Fix so that driver station app resets the gamepads when switching OpModes.
- * USB-related code changes to make USB comm more responsive and to display more explicit error messages.
-  - Fix so that USB will recover properly if the USB bus returns garbage data.
-  - Fix USB initializtion race condition.
-  - Better error reporting during FTDI open.
-  - More explicit messages during USB failures.
-  - Fixed bug so that USB device is closed if event loop teardown method was not called.
- * Fixed timer UI issue
- * Fixed duplicate name UI bug (Legacy Module configuration).
- * Fixed race condition in EventLoopManager.
- * Fix to keep references stable when updating gamepad.
- * For legacy Matrix motor/servo controllers removed necessity of appending "Motor" and "Servo" to controller names.
- * Updated HT color sensor driver to use constants from ModernRoboticsUsbLegacyModule class.
- * Updated MR color sensor driver to use constants from ModernRoboticsUsbDeviceInterfaceModule class.
- * Correctly handle I2C Address change in all color sensors
- * Updated/cleaned up OpModes.
-  - Updated comments in LinearI2cAddressChange.java example OpMode.
-  - Replaced the calls to "setChannelMode" with "setMode" (to match the new of the DcMotor  method).
-  - Removed K9AutoTime.java OpMode.
-  - Added MRGyroTest.java OpMode (demonstrates how to use MR Gyro Sensor).
-  - Added MRRGBExample.java OpMode (demonstrates how to use MR Color Sensor).
-  - Added HTRGBExample.java OpMode (demonstrates how to use HT legacy color sensor).
-  - Added MatrixControllerDemo.java (demonstrates how to use legacy Matrix controller).
- * Updated javadoc documentation.
- * Updated release .apk files for Robot Controller and Driver Station apps.
+## Tuning
+- **Panels > Configurables:** `LaunchTuning` (flywheel P/I/D/F, RPM, uptake speeds, launch timings). Changes take effect immediately; INIT telemetry warns when any value differs from its default.
+- **Make changes permanent:** copy tuned values into the defaults in `LaunchTuning.java` / `Constants.java`.
+- **Pedro Pathing:** constants are in `pedro/Constants.java`; tuning OpModes are in `pedro/`.
 
-## Release 15.10.06.002
+## Logs on the robot
 
- * Added support for Legacy Matrix 9.6V motor/servo controller.
- * Cleaned up build.gradle file.
- * Minor UI and bug fixes for driver station and robot controller apps.
- * Throws error if Ultrasonic sensor (NXT) is not configured for legacy module port 4 or 5.
+Logs are written to `/sdcard/FIRST/data/`. Pull them with
+`adb connect 192.168.43.1:5555` then `adb pull /sdcard/FIRST/data/<file>`.
 
+`<time>` is when the OpMode was started (`yyyyMMdd_HHmmss`), so one TeleOp run writes a
+`main_`, `launch_events_` and `shots_` file with the same stamp. Times (`t_s`) are seconds since
+START. `NaN` means unknown (e.g. no target, no heading). Angles are degrees; turret angles are
+robot-relative, counter-clockwise positive, 0 = forward.
 
-## Release 15.08.03.001
+| File | Written by | Contents |
+| --- | --- | --- |
+| `main_<time>.csv` | Main 2026 | One row per loop: flywheel, launch sequence, uptake, intake, battery, heading, robot position and velocity, Limelight, turret |
+| `shots_<time>.csv` | Main 2026 | One row per detected shot: timing, flywheel RPM, tuning values and the aim at the shot |
+| `launch_events_<time>.csv` | Main 2026 | One row per event: launch-sequence steps, Panels changes, operator actions |
+| `shots_fullauto_<time>.csv`, `launch_events_fullauto_<time>.csv` | Full Auto | Same format; events also cover the auto steps (aim columns are blank) |
+| `shots_auto_<time>.csv`, `launch_events_auto_<time>.csv` | Launch Four Auto | Same format |
+| `heading_log.csv` | All OpModes (appended) | Heading events: start/end, auto handoff, resets, Pinpoint dropouts |
+| `launcher_<time>.csv` | Launcher Tuning | One row per loop of the flywheel tuning OpMode |
 
- * New user interfaces for FTC Driver Station and FTC Robot Controller apps.
- * An init() method is added to the OpMode class.
-   - For this release, init() is triggered right before the start() method.
-   - Eventually, the init() method will be triggered when the user presses an "INIT" button on driver station.
-   - The init() and loop() methods are now required (i.e., need to be overridden in the user's OpMode).
-   - The start() and stop() methods are optional.
- * A new LinearOpMode class is introduced.
-   - Teams can use the LinearOpMode mode to create a linear (not event driven) program model.
-   - Teams can use blocking statements like Thread.sleep() within a linear OpMode.
- * The API for the Legacy Module and Core Device Interface Module have been updated.
-   - Support for encoders with the Legacy Module is now working.
- * The hardware loop has been updated for better performance.
+### Reviewing a match
+
+- **A missed shot:** find its row in `shots_`. Check `rpm_at_contact` (speed), then the aim
+  columns: was the target visible, was `tx_deg` small, which `turret_state`, how far
+  (`goal_dist_in`), and was the robot moving (`vel_fwd_ips`, `vel_left_ips`).
+- **Slow cycles:** `wait_s` (waiting for the flywheel), `load_next_s` (next ball to the beam),
+  and `UNJAM` / `INTAKE_UNJAM` / `NUDGE` events in `launch_events_`.
+- **Where the robot was / got pushed:** `x_in`, `y_in` in `main_` (Pinpoint position, inches).
+- **Turret lost the goal:** `target_visible`, `tx_deg`, `ll_age_ms` and `turret_state` in `main_`.
+- **What the drive team did:** operator events in `launch_events_` (see below).
+
+### `main_<time>.csv` columns (one row per loop)
+
+| Column | Meaning |
+| --- | --- |
+| `t_s`, `loop_ms` | Time since START (s); loop time (ms) |
+| `beam_blocked` | 1 = a ball is at the uptake beam |
+| `ball_pending` | 1 = the launch sequence thinks a ball is past the beam, not yet shot |
+| `flywheel_on`, `setpoint_rpm`, `actual_rpm` | Flywheel on, commanded and measured RPM |
+| `flywheel_ready` | 1 = within the ready tolerance of the setpoint |
+| `shots` | Shots detected so far this match |
+| `launch_held` | 1 = gamepad2 A held (and not cancelled by B) |
+| `launch_state` | Launch sequence state: IDLE, LOADING, HOLDING, WAITING, FEEDING, SETTLING, REVERSING, PUSHING, STUCK |
+| `uptake_status` | What the uptake is doing (e.g. `FEEDING`, `LOADING_(INTAKE_UNJAM)`, `EMERGENCY_REV`) |
+| `uptake_cmd`, `uptake_rpm` | Uptake command (RPM when closed loop, power otherwise) and measured RPM |
+| `unjams`, `unjams_this_ball` | Uptake stuck-ball recoveries: total, and for the current ball |
+| `intake_power` | Intake power commanded (-1..1) |
+| `battery_v` | Battery voltage (read about every 0.1 s) |
+| `heading_source` | PINPOINT, IMU (Pinpoint dropped out) or NONE (robot-centric drive) |
+| `pinpoint_ok`, `pinpoint_deg`, `imu_deg` | Pinpoint read OK, raw Pinpoint and IMU headings |
+| `drive_heading_deg` | Field-centric heading used to drive (includes the start offset) |
+| `vel_fwd_ips`, `vel_left_ips` | Robot velocity forward / left (in/s, robot frame, filtered) |
+| `goal_dist_in` | Limelight goal distance (in), held for 1 s after the target is lost |
+| `turret_state` | OFF (tracking off), WAITING_FOR_TARGET, TRACKING, HOLDING, SWINGING, WAITING_AT_LIMIT, MANUAL, LIMELIGHT_LOST |
+| `turret_goal_deg` | Turret's estimate of the goal direction |
+| `turret_lead_deg` | Launch-on-the-move lead added to it |
+| `turret_cmd_deg` | Turret angle commanded |
+| `x_in`, `y_in` | Pinpoint position (in) |
+| `target_visible` | 1 = valid, fresh target from the selected alliance pipeline |
+| `tx_deg` | Limelight tx: turret aim error (deg, > 0 = turret too far left) |
+| `ll_age_ms` | Age of the latest Limelight result (ms); large = camera not sending |
+| `search_locked` | 1 = the turret search stick is locked out (target seen, not yet lost) |
+
+### `shots_<time>.csv` columns (one row per shot)
+
+The row is written once the flywheel has recovered and the next ball is at the beam (or the
+burst ends).
+
+| Column | Meaning |
+| --- | --- |
+| `burst`, `ball` | Burst number (one hold of A) and ball number in it (0 = shot outside a burst) |
+| `shot_t_s`, `since_burst_start_s`, `interval_s` | When the shot was detected; time since A was pressed; time since the previous shot |
+| `wait_s` | Ball at the beam, waiting for the flywheel |
+| `feed_to_clear_s`, `clear_to_shot_s`, `feed_to_shot_s` | Feed start → ball leaves the beam → shot detected |
+| `setpoint_rpm`, `rpm_at_feed`, `rpm_at_contact` | Setpoint; RPM when feeding started; RPM just before the dip (what the ball met) |
+| `contact_underspeed_rpm` | Setpoint − contact RPM (negative = faster than setpoint) |
+| `min_rpm`, `max_drop_rpm` | Lowest RPM after the shot; setpoint − lowest |
+| `recovery_s`, `load_next_s` | Shot → flywheel ready again; shot → next ball at the beam |
+| `nudges`, `unjams` | Intake nudges and uptake unjams for this ball |
+| `feed_pct`, `ready_tol_rpm`, `feed_delay_s`, `load_delay_s`, `load_pct`, `pidf`, `pidf_scale` | Tuning values in use (`pidf` = base gains; the hub runs them × `pidf_scale`, the battery compensation) |
+| `battery_v` | Battery voltage at the shot |
+| `goal_dist_in` | Limelight goal distance at the shot (in; NaN = no target that loop) |
+| `target_visible`, `tx_deg` | Target seen at the shot; aim error |
+| `turret_state`, `turret_goal_deg`, `turret_lead_deg`, `turret_cmd_deg` | Turret at the shot (as in `main_`) |
+| `lotm_on` | 1 = launch on the move enabled |
+| `vel_fwd_ips`, `vel_left_ips` | Robot velocity at the shot |
+| `x_in`, `y_in`, `heading_deg` | Robot position and drive heading at the shot |
+
+The aim columns are taken at the loop the shot is detected, a few loops (< 0.1 s) after the ball
+leaves. They are blank in the auto files.
+
+### `launch_events_<time>.csv` (one row per event)
+
+Columns: `t_s`, `event`, `burst`, `ball` (shots so far in the burst), `state` (launch sequence),
+`detail`, `setpoint_rpm`, `actual_rpm`, `underspeed_rpm`, `uptake_rpm`, `intake_power`,
+`battery_v` (the last three are NaN on operator and auto rows).
+
+| Event | Meaning |
+| --- | --- |
+| `PARAMS` | First row: every `LaunchTuning` value at start |
+| `PARAM` | A `LaunchTuning` value changed (Panels, d-pad RPM / feed %, launch on the move) |
+| `BURST_START`, `BURST_END` | A pressed / released; BURST_END has shots, burst time, lowest RPM |
+| `STATE` | Launch sequence state change (`old->new`) |
+| `BEAM_BLOCKED`, `BEAM_CLEAR` | Ball reached / left the uptake beam |
+| `READY` | Flywheel reached the ready tolerance |
+| `SHOT` | Shot detected (`#n;contact_rpm=…`) |
+| `NUDGE` | Intake pulse pushing a ball sitting at the beam onto the uptake |
+| `PRESTAGE` | A ball was already past the beam when launching started; reversed to the beam first |
+| `UNJAM` | Uptake stuck-ball recovery started (`try n`) |
+| `INTAKE_UNJAM` | Gentle intake reverse pulse for a ball not reaching the beam (`try n`) |
+| `FLYWHEEL` | Operator: flywheel on/off (GP2 B, or GP2 A turning it on) |
+| `TRACKING` | Operator: turret tracking on/off (GP2 X) |
+| `LOTM` | Operator: launch on the move on/off (GP2 BACK) |
+| `WEDGE` | Operator: flower wedge UP/DOWN (GP2 Y) |
+| `EMERGENCY` | Operator: emergency FWD (GP2 RB), REV (GP2 LB) or off |
+| `SPEED` | Driver: full/slow drive speed (GP1 left stick button) |
+| `HEADING_RESET` | Driver: heading reset (GP1 START), with the heading before |
+| Auto only | `AUTO_MODE`, `LAUNCH_START`, `SWING_DONE`, `TURRET`, `AIMED`, `WAIT_NEXT_BALL`, `NEXT_BALL`, `LAUNCH_END`, `LAUNCH_ABORT`, `LAUNCH_RETRY`, `POSSESSION_GUARD`, `CONFIRM_EMPTY`, `COLLECT_SKIPPED`, `FLOWER_INTAKE_END`, `SECONDARY_WAIT_TARGET`, `SECONDARY_TARGET_SEEN`, `FAILSAFE` |
+
+### `heading_log.csv`
+
+Appended by every OpMode (never cleared). Columns: `wall_time`, `opmode`, `t_s`, `event`,
+`pinpoint_deg`, `imu_deg`, `heading_deg`, `source`, `detail`. Events: `AUTO_START`,
+`AUTO_END` (with what was handed to TeleOp), `TELEOP_START`, `TELEOP_END`, `LAUNCH_HEADING`,
+`DRIVER_HEADING_RESET`, `PINPOINT_LOST`, `PINPOINT_RECOVERED`, `PINPOINT_REALIGN`,
+`SOURCE_CHANGE`.
+
+## Backups in this repo
+
+| Folder | Contents |
+| --- | --- |
+| [`limelight-pipelines/`](limelight-pipelines/) | Limelight 3A pipeline backups (`.vpr`): `RedScoring`, `RedAudience`, `BlueAudience`, `BlueScoring`, `AllRed`, `AllBlue`. Slot mapping and restore steps are in [its README](limelight-pipelines/README.md). |
+| [`auto-paths/`](auto-paths/) | Pedro Pathing visualizer path files: `Primary-Auto-Path.pp.json` and `Secondary-Path.pp.json`. Open them in the [Pedro visualizer](https://visualizer.pedropathing.com/) to edit, then copy the poses into `FullAuto.java`. |
+
+### Limelight pipeline slots
+
+| Slot | Pipeline | Used by |
+| --- | --- | --- |
+| 0 | Red Scoring | Auto |
+| 1 | Red Audience | Auto |
+| 2 | Blue Audience | Auto |
+| 3 | Blue Scoring | Auto |
+| 8 | All Red tags | TeleOp (red) |
+| 9 | All Blue tags | TeleOp (blue) |
+
+Auto uses the start side's pipeline for FORWARD launches and the same alliance's other side
+for REVERSE launches (e.g. Blue Scoring: 3, then 2).

@@ -34,7 +34,7 @@ import org.firstinspires.ftc.teamcode.HeadingLog;
 import org.firstinspires.ftc.teamcode.HeadingMonitor;
 import org.firstinspires.ftc.teamcode.LaunchSequence;
 import org.firstinspires.ftc.teamcode.RobotHardware;
-import org.firstinspires.ftc.teamcode.ShootLog;
+import org.firstinspires.ftc.teamcode.LaunchLog;
 import org.firstinspires.ftc.teamcode.TurretDirection;
 
 import java.text.SimpleDateFormat;
@@ -74,7 +74,7 @@ import java.util.function.BooleanSupplier;
  * collection steps (flower wedge down, intake on) are skipped, logged as POSSESSION_GUARD /
  * COLLECT_SKIPPED.
  *
- * <p>Logs both launches to /sdcard/FIRST/data/shoot_events_fullauto_&lt;time&gt;.csv (every
+ * <p>Logs both launches to /sdcard/FIRST/data/launch_events_fullauto_&lt;time&gt;.csv (every
  * launch step: LAUNCH_START, SWING_DONE, TURRET, AIMED, STATE, BEAM_*, SHOT, NUDGE, UNJAM,
  * WAIT_NEXT_BALL, NEXT_BALL, LAUNCH_END, plus FAILSAFE) and shots_fullauto_&lt;time&gt;.csv
  * (one row per shot); each launch is one burst.
@@ -104,7 +104,7 @@ public class FullAuto extends LinearOpMode {
     /** Most shots per launch (a launch ends early if the robot runs out of balls). */
     private static final int SHOTS = 4;
     /** Longest time (s) for one launch, turret swing and aim included. */
-    private static final double SHOOT_TIMEOUT_SEC = 9.0;
+    private static final double LAUNCH_TIMEOUT_SEC = 9.0;
 
     private static final double FAR_FLYWHEEL_RPM = Constants.FLYWHEEL_DEFAULT_RPM;
 
@@ -116,7 +116,7 @@ public class FullAuto extends LinearOpMode {
     private final PoseFactory poseFactory = PoseFactory.degrees();
 
     private AutoLauncher launcher;
-    private ShootLog shootLog;
+    private LaunchLog launchLog;
     /** Loading only (intake + uptake stage a ball at the beam) between launches. */
     private LaunchSequence loadSequence;
     private final ElapsedTime autoTimer = new ElapsedTime();
@@ -219,7 +219,7 @@ public class FullAuto extends LinearOpMode {
                 instant(() -> {
                     waitingForTarget = true;
                     targetWaitStartSec = autoTimer.seconds();
-                    shootLog.note(targetWaitStartSec, "SECONDARY_WAIT_TARGET",
+                    launchLog.note(targetWaitStartSec, "SECONDARY_WAIT_TARGET",
                             "pipeline=" + robot.getSelectedVisionPipeline(),
                             flywheelSetpointRpm, robot.getFlywheelRpm());
                 }),
@@ -228,7 +228,7 @@ public class FullAuto extends LinearOpMode {
                     waitingForTarget = false;
                     flywheelOn = true; // target seen: now spin up (the launch also does)
                     double nowSec = autoTimer.seconds();
-                    shootLog.note(nowSec, "SECONDARY_TARGET_SEEN", String.format(Locale.US,
+                    launchLog.note(nowSec, "SECONDARY_TARGET_SEEN", String.format(Locale.US,
                                     "waited_s=%.2f;tx=%.2f", nowSec - targetWaitStartSec,
                                     robot.getLatestLimelightResult().getTx()),
                             flywheelSetpointRpm, robot.getFlywheelRpm());
@@ -338,7 +338,7 @@ public class FullAuto extends LinearOpMode {
                 intakeOn = true;
             } else {
                 intakeOn = false;
-                shootLog.note(autoTimer.seconds(), "COLLECT_SKIPPED", "intake stays off",
+                launchLog.note(autoTimer.seconds(), "COLLECT_SKIPPED", "intake stays off",
                         flywheelSetpointRpm, robot.getFlywheelRpm());
             }
         });
@@ -351,7 +351,7 @@ public class FullAuto extends LinearOpMode {
                     if (possessionClear) {
                         robot.setFlowerWedgeUp(false);
                     } else {
-                        shootLog.note(autoTimer.seconds(), "COLLECT_SKIPPED",
+                        launchLog.note(autoTimer.seconds(), "COLLECT_SKIPPED",
                                 "flower wedge stays up", flywheelSetpointRpm,
                                 robot.getFlywheelRpm());
                     }
@@ -383,7 +383,7 @@ public class FullAuto extends LinearOpMode {
                     boolean timedOut = follower.following();
                     Pose here = follower.pose();
                     double nowSec = autoTimer.seconds();
-                    shootLog.note(nowSec, "FLOWER_INTAKE_END", String.format(Locale.US,
+                    launchLog.note(nowSec, "FLOWER_INTAKE_END", String.format(Locale.US,
                                     "%s;timed_out=%b;elapsed_s=%.2f;to_end_in=%.1f;x=%.1f;y=%.1f",
                                     name, timedOut, nowSec - startSec[0],
                                     follower.distanceToEndpoint(), here.x(), here.y()),
@@ -410,7 +410,7 @@ public class FullAuto extends LinearOpMode {
 
     /**
      * One AutoLauncher launch: swing the turret to the direction, aim, launch up to count balls.
-     * Finishes when the launcher does (all shots, out of balls, stuck or SHOOT_TIMEOUT_SEC); the
+     * Finishes when the launcher does (all shots, out of balls, stuck or LAUNCH_TIMEOUT_SEC); the
      * flywheel keeps spinning and the turret holds the launch direction afterwards.
      */
     private Command launch(int count, TurretDirection direction) {
@@ -432,7 +432,7 @@ public class FullAuto extends LinearOpMode {
                             String.format(Locale.US, "launch=%d;direction=%s;x=%.1f;y=%.1f",
                                     launchNumber, direction, here.x(), here.y()));
                     retriesLeft[0] = Constants.AUTO_LAUNCH_EMPTY_RETRIES;
-                    launcher.start(count, flywheelSetpointRpm, SHOOT_TIMEOUT_SEC, direction,
+                    launcher.start(count, flywheelSetpointRpm, LAUNCH_TIMEOUT_SEC, direction,
                             pipelineFor(direction));
                 }),
                 // Possession safety: if the launch ended without confirming the robot empty
@@ -446,7 +446,7 @@ public class FullAuto extends LinearOpMode {
                         return true;
                     }
                     retriesLeft[0]--;
-                    shootLog.note(nowSec, "LAUNCH_RETRY", String.format(Locale.US,
+                    launchLog.note(nowSec, "LAUNCH_RETRY", String.format(Locale.US,
                                     "launch=%d;previous=%s;reason=not confirmed empty",
                                     launchNumber, launcher.getSummary()),
                             flywheelSetpointRpm, robot.getFlywheelRpm());
@@ -458,7 +458,7 @@ public class FullAuto extends LinearOpMode {
                 instant(() -> {
                     possessionClear = launcher.isConfirmedEmpty();
                     if (!possessionClear) {
-                        shootLog.note(autoTimer.seconds(), "POSSESSION_GUARD", String.format(
+                        launchLog.note(autoTimer.seconds(), "POSSESSION_GUARD", String.format(
                                         Locale.US, "launch=%d;%s;collection blocked until a "
                                                 + "launch confirms the robot empty",
                                         launchNumber, launcher.getSummary()),
@@ -550,8 +550,8 @@ public class FullAuto extends LinearOpMode {
             robot.selectLimelightPipeline(startSidePipeline);
 
             String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
-            shootLog = new ShootLog(AppUtil.ROBOT_DATA_DIR, "fullauto_" + stamp);
-            launcher = new AutoLauncher(robot, shootLog);
+            launchLog = new LaunchLog(AppUtil.ROBOT_DATA_DIR, "fullauto_" + stamp);
+            launcher = new AutoLauncher(robot, launchLog);
 
             buildPoses(robot.isRedAlliance(), autoMode);
             follower.setPose(start);
@@ -566,7 +566,7 @@ public class FullAuto extends LinearOpMode {
                             robot.isRedAlliance() ? "RED" : "BLUE",
                             robot.getStartPositionName(), autoMode,
                             Math.toDegrees(start.heading())));
-            shootLog.note(0, "AUTO_MODE", String.format(Locale.US, "mode=%s;alliance=%s;"
+            launchLog.note(0, "AUTO_MODE", String.format(Locale.US, "mode=%s;alliance=%s;"
                             + "start_side=%s;park_timeout_s=%.0f;park=%s", autoMode,
                     robot.isRedAlliance() ? "RED" : "BLUE", robot.getStartPositionName(),
                     parkTimeoutSec, parkPosition),
@@ -587,7 +587,7 @@ public class FullAuto extends LinearOpMode {
                 // Park timeout failsafe (both modes), unless the park path already started.
                 if (!failsafeTriggered && !routineAtPath7 && nowSec >= parkTimeoutSec) {
                     failsafeTriggered = true;
-                    shootLog.note(nowSec, "FAILSAFE", String.format(Locale.US,
+                    launchLog.note(nowSec, "FAILSAFE", String.format(Locale.US,
                                     "park_timeout_s=%.0f;launch_running=%b;"
                                             + "waiting_for_target=%b;x=%.1f;y=%.1f",
                                     parkTimeoutSec, !launcher.isFinished(), waitingForTarget,
@@ -634,8 +634,8 @@ public class FullAuto extends LinearOpMode {
                 }
                 telemetry.addData("Flywheel (RPM)", "%.0f / %.0f", robot.getFlywheelRpm(),
                         flywheelOn ? flywheelSetpointRpm : 0);
-                if (shootLog.getError() != null) {
-                    telemetry.addData("!! Log error", shootLog.getError());
+                if (launchLog.getError() != null) {
+                    telemetry.addData("!! Log error", launchLog.getError());
                 }
                 telemetry.addData("x", follower.pose().x());
                 telemetry.addData("y", follower.pose().y());
@@ -685,7 +685,7 @@ public class FullAuto extends LinearOpMode {
                 robot.stopMechanisms();
                 robot.stopVision();
             } finally {
-                if (shootLog != null) shootLog.close();
+                if (launchLog != null) launchLog.close();
             }
         }
     }

@@ -12,9 +12,9 @@ import java.util.Locale;
  *
  * <p>Non-blocking, so the OpMode keeps running its own loop (driving, telemetry, ...):
  * <pre>
- *   AutoLauncher launcher = new AutoLauncher(robot, shootLog);   // shootLog may be null
- *   launcher.start(4, ShootTuning.FLYWHEEL_RPM, 15.0);           // turret starts FORWARD
- *   launcher.start(4, ShootTuning.FLYWHEEL_RPM, 15.0, TurretDirection.REVERSE); // or REVERSE
+ *   AutoLauncher launcher = new AutoLauncher(robot, launchLog);   // launchLog may be null
+ *   launcher.start(4, LaunchTuning.FLYWHEEL_RPM, 15.0);           // turret starts FORWARD
+ *   launcher.start(4, LaunchTuning.FLYWHEEL_RPM, 15.0, TurretDirection.REVERSE); // or REVERSE
  *   while (opModeIsActive() &amp;&amp; !launcher.isFinished()) {
  *       launcher.update(nowSec, dtSec, pinpointHeadingRad);   // NaN heading is fine
  *       ...
@@ -61,7 +61,7 @@ public class AutoLauncher {
 
     private final RobotHardware robot;
     /** Optional CSV logging of every loop (null = no log). */
-    private final ShootLog shootLog;
+    private final LaunchLog launchLog;
 
     private LaunchSequence sequence;
     private TurretTracker tracker;
@@ -84,7 +84,7 @@ public class AutoLauncher {
     private LaunchSequence.State state = LaunchSequence.State.IDLE;
     private double intakePower = 0;
     private double actualRpm = 0;
-    // Logging (ShootLog events).
+    // Logging (LaunchLog events).
     private int launchCount = 0;
     private boolean startLogged;
     private boolean swingLogged;
@@ -92,9 +92,9 @@ public class AutoLauncher {
     private TurretTracker.State lastTurretState;
     private double lastNowSec = 0;
 
-    public AutoLauncher(RobotHardware robot, ShootLog shootLog) {
+    public AutoLauncher(RobotHardware robot, LaunchLog launchLog) {
         this.robot = robot;
-        this.shootLog = shootLog;
+        this.launchLog = launchLog;
     }
 
     /** Starts a launch with the turret starting FORWARD. */
@@ -106,7 +106,7 @@ public class AutoLauncher {
      * Starts a launch. Can be called again later for another volley.
      *
      * @param maxShots    shots to fire before finishing (finishes earlier if the robot is empty)
-     * @param flywheelRpm flywheel setpoint while launching (e.g. ShootTuning.FLYWHEEL_RPM)
+     * @param flywheelRpm flywheel setpoint while launching (e.g. LaunchTuning.FLYWHEEL_RPM)
      * @param timeoutSec  longest time for the whole launch, swing and spin-up included
      * @param direction   turret starting direction (null = FORWARD)
      */
@@ -268,8 +268,8 @@ public class AutoLauncher {
             result = Result.TIMEOUT;
         }
 
-        if (shootLog != null) {
-            shootLog.update(nowSec, sequence, state, aimed, beamBlocked, flywheelRpm, actualRpm,
+        if (launchLog != null) {
+            launchLog.update(nowSec, sequence, state, aimed, beamBlocked, flywheelRpm, actualRpm,
                     robot.getUptakeRpm(), intakePower, robot.getBatteryVolts(),
                     robot.getFlywheelPidfScale());
         }
@@ -281,7 +281,7 @@ public class AutoLauncher {
                     launchCount, result, sequence.getShots(), maxShots, confirmedEmpty,
                     elapsedSec, loadingSec, sequence.getUnjams(), sequence.getNudges(),
                     tracker.getState()));
-            if (shootLog != null) shootLog.endBurst(nowSec, flywheelRpm, actualRpm);
+            if (launchLog != null) launchLog.endBurst(nowSec, flywheelRpm, actualRpm);
         }
         return result;
     }
@@ -301,7 +301,7 @@ public class AutoLauncher {
     }
 
     private void note(double nowSec, String name, String detail) {
-        if (shootLog != null) shootLog.note(nowSec, name, detail, flywheelRpm, actualRpm);
+        if (launchLog != null) launchLog.note(nowSec, name, detail, flywheelRpm, actualRpm);
     }
 
     /**
@@ -317,7 +317,7 @@ public class AutoLauncher {
             note(lastNowSec, "LAUNCH_ABORT", String.format(Locale.US,
                     "launch=%d;shots=%d/%d;elapsed_s=%.2f;state=%s", launchCount,
                     getShots(), maxShots, elapsedSec, state));
-            if (shootLog != null) shootLog.endBurst(lastNowSec, flywheelRpm, actualRpm);
+            if (launchLog != null) launchLog.endBurst(lastNowSec, flywheelRpm, actualRpm);
         }
         stopFeed();
         robot.setFlywheelRpm(keepFlywheel ? flywheelRpm : 0);
@@ -330,30 +330,31 @@ public class AutoLauncher {
     }
 
     /**
-     * Drives the uptake and intake for a LaunchSequence state, as Main 2026 does while shoot is
+     * Drives the uptake and intake for a LaunchSequence state, as Main 2026 does while launch is
      * held with no driver intake input. Returns the intake power commanded.
      */
     private double applyState(LaunchSequence.State state) {
         double feedRpm = Constants.UPTAKE_MAX_RPM
-                * Math.max(0, Math.min(100, ShootTuning.UPTAKE_FEED_PERCENT)) / 100.0;
+                * Math.max(0, Math.min(100, LaunchTuning.UPTAKE_FEED_PERCENT)) / 100.0;
         double loadRpm = Constants.UPTAKE_MAX_RPM
-                * Math.max(0, Math.min(100, ShootTuning.UPTAKE_LOAD_PERCENT)) / 100.0;
-        double nudge = sequence.isIntakeNudging() ? ShootTuning.NUDGE_INTAKE_POWER : 0;
+                * Math.max(0, Math.min(100, LaunchTuning.UPTAKE_LOAD_PERCENT)) / 100.0;
+        double nudge = sequence.isIntakeNudging() ? LaunchTuning.NUDGE_INTAKE_POWER : 0;
         double intake = 0;
         switch (state) {
             case LOADING:
                 robot.setUptakeLoadRpm(loadRpm);
-                intake = ShootTuning.SHOOT_INTAKE_POWER;
+                intake = sequence.isIntakeReversing() ? LaunchTuning.INTAKE_UNJAM_POWER
+                        : LaunchTuning.LAUNCH_INTAKE_POWER;
                 break;
             case FEEDING:
                 robot.setUptakeRpm(feedRpm);
                 intake = nudge;
                 break;
             case REVERSING:
-                robot.setUptakePower(ShootTuning.UNJAM_POWER);
+                robot.setUptakePower(LaunchTuning.UNJAM_POWER);
                 break;
             case PUSHING:
-                robot.setUptakePower(ShootTuning.STUCK_PUSH_POWER);
+                robot.setUptakePower(LaunchTuning.STUCK_PUSH_POWER);
                 intake = nudge;
                 break;
             default: // IDLE, HOLDING, WAITING, SETTLING, STUCK
@@ -405,7 +406,7 @@ public class AutoLauncher {
         return aimed;
     }
 
-    /** The shoot command is active this loop (for the lights: police lights while launching). */
+    /** The launch command is active this loop (for the lights: police lights while launching). */
     public boolean isLaunching() {
         return result == Result.RUNNING && aimed;
     }

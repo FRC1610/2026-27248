@@ -25,7 +25,7 @@ import java.util.Date;
 import java.util.Locale;
 
 /**
- * Tests the feeding and counting logic planned for the autonomous "shoot 4" command.
+ * Tests the feeding and counting logic planned for the autonomous "launch 4" command.
  *
  * <p>Counting:
  * <ul>

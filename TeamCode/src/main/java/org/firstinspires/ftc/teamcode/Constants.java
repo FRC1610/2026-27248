@@ -59,9 +59,17 @@ public final class Constants {
      * Tuned 2026-11-22 with Launcher Tuning at 2575 RPM: F 22.5 holds speed (~12.6 V) with no
      * overshoot; P 30 recovers from a shot in ~0.22 s (P 10: ~0.8 s); I kept small (0.5) to trim
      * battery-voltage drift - I 3 caused +150 RPM overshoot after shots and +770 RPM at spin-up.
-     * P 30 / I 0.5 together still needs a confirmation run (spin-up and 5+ shots).
+     * Confirmed 2026-11-29 in Main 2026 at 2500 RPM (~12 V, voltage comp on), 12+ shots each:
+     * P 30 -> 35 cut the mean shot drop 293 -> 279 RPM (max 357 -> 314) and recovery
+     * 0.16 -> 0.14 s. I 1.0 overshot +243 RPM at spin-up, which hid the first shot from
+     * SHOT_DROP_RPM detection and triggered false stuck recovery, so I stays 0.5.
+     * P 45 (2026-11-29, 20 shots): same ~348 RPM contact-to-bottom dip (the motor is near full
+     * power during it, so gains can't shrink it), but contact RPM sd 30 -> 13 (18/20 at 2571)
+     * and no creep from ball 1 to 4. Contact sits ~+67 RPM over setpoint; aim was set with it.
+     * Also tried: I 0 / F 22.5 never reached setpoint (~2400); I 0 / F 25 centred it but sd 26
+     * and 0.32 s recovery; I 0.25 / F 25 ran ~+85 RPM fast with sd 25.
      */
-    public static final double FLYWHEEL_PIDF_P = 30.0;
+    public static final double FLYWHEEL_PIDF_P = 45.0;
     public static final double FLYWHEEL_PIDF_I = 0.5;
     public static final double FLYWHEEL_PIDF_D = 0.0;
     public static final double FLYWHEEL_PIDF_F = 22.5;
@@ -93,7 +101,7 @@ public final class Constants {
     public static final double UPTAKE_TICKS_PER_REV = 103.6;
     public static final double UPTAKE_MAX_RPM = 1620.0;
     /**
-     * Feed speed (shooting). 2026-11-27 shoot tuning: 80 -> 90 roughly halved the 4-ball time;
+     * Feed speed (launching). 2026-11-27 launch tuning: 80 -> 90 roughly halved the 4-ball time;
      * 95 shaved a little more (feed to shot ~0.47 s).
      */
     public static final double UPTAKE_DEFAULT_SPEED_PERCENT = 95.0;
@@ -111,18 +119,27 @@ public final class Constants {
      */
     public static final double UPTAKE_MIN_FLYWHEEL_RPM = 2000.0;
 
-    // ---- Shoot sequence and stuck-ball recovery in Main 2026 (LaunchSequence) ----
+    // ---- Launch sequence and stuck-ball recovery in Main 2026 (LaunchSequence) ----
     /** false = Main 2026 never reverses/pushes a stuck ball automatically. */
     public static final boolean UPTAKE_STUCK_RECOVERY_ENABLED = true;
     /**
-     * A shot is detected when the flywheel falls this far below its setpoint (RPM). Logged dips
-     * are 270-400 RPM, so 200 still catches every shot.
+     * A shot is detected when the flywheel falls this far below max(setpoint, recent peak) (RPM).
+     * Logged dips are 230-400 RPM, so 200 still catches every shot.
      */
     public static final double SHOT_DROP_RPM = 200.0;
     /**
+     * Shot drops are measured from max(setpoint, recent peak RPM), not just the setpoint, so a
+     * shot taken while the flywheel is overspeed is still detected. The peak decays at this rate
+     * (RPM/s): a ball pulls the flywheel down 250-350 RPM within ~0.05-0.1 s, far faster than
+     * the PID ever brings it back down from an overshoot. 2026-11-29 replay of the Main log:
+     * setpoint-only detection missed 4 shots fed at 2570-2700 RPM (each then ran false stuck
+     * recovery); 200-800 RPM/s all caught them with no false shots.
+     */
+    public static final double SHOT_PEAK_DECAY_RPM_PER_SEC = 400.0;
+    /**
      * Shot detection (re-)arms once the flywheel is back within this of its setpoint (RPM). Must
      * be below SHOT_DROP_RPM, and the feed can't start before re-arming, so this also caps
-     * SHOOT_READY_TOLERANCE_RPM.
+     * LAUNCH_READY_TOLERANCE_RPM.
      */
     public static final double SHOT_REARM_RPM = 150.0;
     /**
@@ -130,33 +147,35 @@ public final class Constants {
      * after a shot. 150 (2026-11-27, "feed early"): the ball takes ~0.45 s from feed start to
      * the flywheel, which finishes recovering meanwhile; at 50 the contact RPM was always within
      * -57/+71 of setpoint. Check contact_underspeed_rpm in shots_*.csv.
+     * 75 (2026-11-29, P 35): at 150 the 2nd ball of each burst fed at 2357 RPM (143 under);
+     * at 75 the lowest feed was 2443 (mean 2446 -> 2492) with the same ~1.13 s shot interval.
      */
-    public static final double SHOOT_READY_TOLERANCE_RPM = 150.0;
+    public static final double LAUNCH_READY_TOLERANCE_RPM = 75.0;
     /**
      * The first ball after the flywheel starts (no shot yet, e.g. a spin-up from rest) is fed
      * only once the flywheel is within this far below its setpoint (RPM). Feeding at
-     * SHOOT_READY_TOLERANCE_RPM during a spin-up hit at 2443 RPM (57 under) on 2026-11-28: the
+     * LAUNCH_READY_TOLERANCE_RPM during a spin-up hit at 2443 RPM (57 under) on 2026-11-28: the
      * flywheel was still accelerating, not recovering.
      */
-    public static final double SHOOT_FIRST_READY_TOLERANCE_RPM = 50.0;
-    /** Intake power while the shoot sequence loads the next ball. */
-    public static final double SHOOT_INTAKE_POWER = 1.0;
+    public static final double LAUNCH_FIRST_READY_TOLERANCE_RPM = 50.0;
+    /** Intake power while the launch sequence loads the next ball. */
+    public static final double LAUNCH_INTAKE_POWER = 1.0;
     /**
-     * Pre-stage: when shoot starts with a ball already past the beam (coasted into the uptake
+     * Pre-stage: when launch starts with a ball already past the beam (coasted into the uptake
      * while loading), first reverse it back to the beam (UPTAKE_UNJAM_POWER, at most
      * UPTAKE_STUCK_REVERSE_MAX_SEC), then feed it normally. A ball starting from rest inside the
      * uptake jammed in ~half of all bursts (2026-11-27); a running start from the beam works.
      */
-    public static final boolean SHOOT_PRESTAGE_PENDING_BALL = true;
+    public static final boolean LAUNCH_PRESTAGE_PENDING_BALL = true;
     /**
      * Intake nudge: a ball can block indexBeam1 without touching the uptake rollers yet. While
-     * feeding (or pushing) with the ball still in the beam, after SHOOT_NUDGE_DELAY_SEC the intake
-     * runs at SHOOT_NUDGE_INTAKE_POWER for SHOOT_NUDGE_PULSE_SEC to push it onto the rollers;
+     * feeding (or pushing) with the ball still in the beam, after LAUNCH_NUDGE_DELAY_SEC the intake
+     * runs at LAUNCH_NUDGE_INTAKE_POWER for LAUNCH_NUDGE_PULSE_SEC to push it onto the rollers;
      * repeated (delay, pulse, delay, ...) until the ball leaves the beam. Starting values; tune.
      */
-    public static final double SHOOT_NUDGE_DELAY_SEC = 0.25;
-    public static final double SHOOT_NUDGE_PULSE_SEC = 0.15;
-    public static final double SHOOT_NUDGE_INTAKE_POWER = 1.0;
+    public static final double LAUNCH_NUDGE_DELAY_SEC = 0.25;
+    public static final double LAUNCH_NUDGE_PULSE_SEC = 0.15;
+    public static final double LAUNCH_NUDGE_INTAKE_POWER = 1.0;
     /**
      * Stuck ball: uptake fed forward this long (s) with no shot (timed from the start of feeding,
      * and again from the ball passing the beam). Normal phases take <= ~0.37 s.
@@ -169,15 +188,36 @@ public final class Constants {
     /** Stuck ball: uptake power used to push the ball through after reversing (100%). */
     public static final double UPTAKE_STUCK_PUSH_POWER = 1.0;
     /**
-     * Longest push (s) with no shot before reversing and pushing again. Pushes that work shoot
+     * Longest push (s) with no shot before reversing and pushing again. Pushes that work launch
      * within 0.4-0.6 s (2026-11-27); 1.5 wasted ~0.7 s per failed push.
      */
     public static final double UPTAKE_STUCK_PUSH_MAX_SEC = 0.8;
     /**
      * Reverse-and-push attempts allowed on one ball before Main 2026 stops the uptake and shows
-     * "STUCK" (instead of looping). Cleared by a shot or releasing shoot (gamepad2 A).
+     * "STUCK" (instead of looping). Cleared by a shot or releasing launch (gamepad2 A).
      */
     public static final int UPTAKE_MAX_UNJAMS_PER_BALL = 3;
+
+    // ---- Intake jam-clear (ball stuck before indexBeam1 while launching; LaunchSequence) ----
+    /** Balls the robot holds when full. While a burst has fewer shots, a ball is expected. */
+    public static final int LAUNCH_BALL_CAPACITY = 4;
+    /** false = the intake never reverses on its own while loading during a launch. */
+    public static final boolean INTAKE_UNJAM_ENABLED = true;
+    /**
+     * Loading with no ball reaching the beam for this long (s) = intake jam. Normal loads take
+     * ~0.23 s (90% within 0.77 s, 2026-11-29); jams sat 2.4-3.9 s at full forward power and
+     * only cleared when the driver released and re-pressed launch.
+     */
+    public static final double INTAKE_JAM_TIMEOUT_SEC = 1.0;
+    /**
+     * Intake power (negative = reverse) and duration (s) of each jam-clear pulse. 2026-11-29:
+     * -1.0 for 0.25 s freed 2 of 5 jams but pushed the ball back out of the intake twice;
+     * -0.4 for 0.15 s freed 4 of 4 (ball at the beam 0.37-0.48 s later), none ejected.
+     */
+    public static final double INTAKE_UNJAM_POWER = -0.4;
+    public static final double INTAKE_UNJAM_REVERSE_SEC = 0.15;
+    /** Jam-clear pulses per ball; after that loading just keeps running forward. */
+    public static final int MAX_INTAKE_UNJAMS_PER_BALL = 3;
 
     // ---- Autonomous launch (AutoLauncher) ----
     /**
@@ -242,19 +282,45 @@ public final class Constants {
     public static final int PRISM_ARTBOARD_BLUE = 2;          // blue snakes (blue alliance)
     public static final int PRISM_ARTBOARD_BALL_SPINUP = 3;   // purple snakes
     public static final int PRISM_ARTBOARD_BALL_READY = 4;    // green snakes
-    public static final int PRISM_ARTBOARD_SHOOTING = 5;      // police lights (shoot command)
-    /** LEDs in the chain (indexes 0 to PRISM_LED_COUNT - 1); every animation covers all of them. */
+    public static final int PRISM_ARTBOARD_LAUNCHING = 5;      // police lights (launch command)
+    public static final int PRISM_ARTBOARD_BALL_READY_NOT_AIMED = 6; // green pulse
+    /**
+     * LEDs in the chain (indexes 0 to PRISM_LED_COUNT - 1), in segments of 6 + 6 + 12 + 6 + 6 +
+     * 12. Every base Artboard covers all of them.
+     */
     public static final int PRISM_LED_COUNT = 48;
+    /** The two 12-LED segments (first and last LED, inclusive) that show warnings. */
+    public static final int[][] PRISM_WARNING_SEGMENTS = {{12, 23}, {36, 47}};
+    /** Warning Blink brightness (0-100). */
+    public static final int PRISM_WARNING_BRIGHTNESS = 75;
+    /** Warning Blink period (ms); each color shows for half of it. */
+    public static final int PRISM_WARNING_BLINK_PERIOD_MS = 500;
+    /** Green pulse period (ms) for "ball ready, turret not aimed". */
+    public static final int PRISM_NOT_AIMED_PULSE_PERIOD_MS = 1000;
     /** LED brightness (0-100) for the snake artboards. */
     public static final int PRISM_BRIGHTNESS = 50;
-    /** LED brightness (0-100) for the police lights shown while the shoot command runs. */
-    public static final int PRISM_SHOOTING_BRIGHTNESS = 50;
+    /** LED brightness (0-100) for the police lights shown while the launch command runs. */
+    public static final int PRISM_LAUNCHING_BRIGHTNESS = 50;
+    /**
+     * Police lights style for the launching Artboard: 1, 2 or 3 (the Prism's three emergency
+     * vehicle styles; 1 is the Prism default). Preview them in Prism Light Setup, then re-save.
+     */
+    public static final int PRISM_LAUNCHING_POLICE_STYLE = 1;
     /** Snake speed (0-1) for all artboards. */
     public static final float PRISM_SNAKE_SPEED = 0.3f;
     /** LEDs between consecutive snakes on all artboards. */
     public static final int PRISM_SNAKE_SPACING = 4;
     /** Flywheel counts as "at speed" (green) within this many RPM of its setpoint. */
     public static final double LIGHTS_FLYWHEEL_READY_TOLERANCE_RPM = 50.0;
+    /**
+     * Turret counts as aimed (green snakes rather than green pulse) when the aim error (Limelight
+     * error plus launch-on-the-move lead) is within this many degrees. Starting value; tune.
+     */
+    public static final double LIGHTS_AIM_TOLERANCE_DEG = 3.0;
+    /** TeleOp length (s), for the endgame warning. */
+    public static final double TELEOP_DURATION_SEC = 120.0;
+    /** Endgame warning (pink) for the last this many seconds of TeleOp. */
+    public static final double LIGHTS_ENDGAME_WARNING_SEC = 10.0;
 
     // ---- Heading backup: Control Hub IMU ("imu") when the Pinpoint fails (HeadingFusion) ----
     /**
@@ -328,7 +394,10 @@ public final class Constants {
     public static final double TURRET_OVERDRIVE_RATIO = 3.2;
     public static final double TURRET_REDUCTION_RATIO = 2.75;
 
-    /** How long in seconds it takes for the turret to forget where the last april tag was. */
+    /**
+     * Target out of view this long (s) counts as lost: the turret search stick (GP2 left stick X)
+     * works again. Short dropouts (a ball or robot passing in front) keep it locked out.
+     */
     public static final double TURRET_TARGET_LOST_TIMEOUT_SEC = 1.0;
 
     /** How long in seconds it takes for the manual turret to forget where the last april tag was */
@@ -398,9 +467,14 @@ public final class Constants {
     public static final double TURRET_TX_DEADBAND_DEG = 0.5;
     /** Ignore Limelight results older than this (ms). */
     public static final double TURRET_MAX_VISION_AGE_MS = 100.0;
-    /** Manual override (GP2 right stick X) turret speed at full stick (deg/s). */
+    /** Manual turret (GP2 left stick X) speed at full stick (deg/s). */
     public static final double TURRET_MANUAL_RATE_DEG_PER_SEC = 120.0;
     public static final double TURRET_MANUAL_DEADBAND = 0.1;
+    /**
+     * Manual turret: how long (s) the stick must keep pushing past a limit before the turret
+     * swings around to the other end, so just reaching the limit doesn't start a full swing.
+     */
+    public static final double TURRET_MANUAL_WRAP_DWELL_SEC = 0.25;
     /**
      * Estimated turret swing speed (deg/s), used to ignore the Limelight while the turret is
      * still swinging after a large move (e.g. wrapping to the other end). Conservative estimate;
@@ -424,4 +498,31 @@ public final class Constants {
      * Main 2026 starts here and returns here when aiming is off.
      */
     public static final double TURRET_HOLD_POSITION = 0.23;
+
+    // ---- Launch on the move (turret lead only; LaunchOnTheMove, TurretTracker) ----
+    /**
+     * true = while the turret tracks, it also follows the goal as the robot moves sideways and
+     * aims ahead of it so the ball (which keeps the robot's velocity) still goes in. Near zero
+     * effect while the robot is still. Flywheel speed is not changed for range.
+     */
+    public static final boolean LOTM_ENABLED = true;
+    /**
+     * Ball speed along the floor after launch (in/s). The lead is asin(sideways speed / this).
+     * Starting estimate - CALIBRATE: strafe past the goal at a steady speed while launching;
+     * shots landing on the side the robot is moving toward = too high, raise the lead by
+     * lowering this (or raise LOTM_LEAD_GAIN). Or time the flight on video: distance / time.
+     */
+    public static final double LOTM_BALL_SPEED_IPS = 140.0;
+    /** Multiplier on the lead (1 = physics as above), for quick trimming in Panels. */
+    public static final double LOTM_LEAD_GAIN = 1.0;
+    /** Largest lead (deg) either way. */
+    public static final double LOTM_MAX_LEAD_DEG = 20.0;
+    /** Smoothing time constant (s) of the Pinpoint velocity used for the lead. */
+    public static final double LOTM_VELOCITY_FILTER_SEC = 0.1;
+    /** Pose change faster than this (in/s) is a Pinpoint glitch, not motion: velocity reset. */
+    public static final double LOTM_MAX_VALID_SPEED_IPS = 150.0;
+    /** Keep using the last Limelight goal distance this long (s) after the tag is lost. */
+    public static final double LOTM_DISTANCE_HOLD_SEC = 1.0;
+    /** No compensation closer than this (in): the bearing math blows up near the goal. */
+    public static final double LOTM_MIN_DISTANCE_IN = 12.0;
 }
