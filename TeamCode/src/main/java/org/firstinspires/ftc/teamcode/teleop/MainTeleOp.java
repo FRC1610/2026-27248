@@ -301,10 +301,10 @@ public class MainTeleOp extends LinearOpMode {
                 volts = robot.getBatteryVolts();
 
                 // Turret: while aiming, TurretTracker uses the turret-mounted Limelight's tx plus
-                // Pinpoint heading changes (gamepad2 right stick X = manual). Gamepad2 left stick X
-                // searches for the goal (e.g. when pushed sideways to it): it turns the turret only
-                // until a target is seen, then does nothing until the target has been lost for
-                // TURRET_TARGET_LOST_TIMEOUT_SEC or tracking is toggled off. Only a valid, fresh
+                // Pinpoint heading changes. Gamepad2 left stick X turns the turret to find the goal
+                // (e.g. when pushed sideways to it) only until a target is seen, then does nothing
+                // until the target has been lost for TURRET_TARGET_LOST_TIMEOUT_SEC or tracking is
+                // toggled off. Pushing past a limit swings to the other end. Only a valid, fresh
                 // result from the selected alliance pipeline counts as a target. If the Limelight
                 // stops sending data, the turret returns to the INIT (hold) position until it
                 // comes back. When not aiming, the turret holds and the tracker starts fresh.
@@ -327,8 +327,8 @@ public class MainTeleOp extends LinearOpMode {
                             headingValid ? heading : Double.NaN,
                             targetVisible, targetVisible ? vision.getTx() : Double.NaN,
                             vision.getControlHubTimeStampNanos(), // new frame detection
-                            -gamepad2.right_stick_x, // stick right = turn clockwise (right)
-                            -gamepad2.left_stick_x,  // search; same direction, locks out on target
+                            0, // no always-on manual override
+                            -gamepad2.left_stick_x, // stick right = clockwise; locks out on target
                             dtSec);
                     robot.setTurretPosition(turretPosition);
                 } else {

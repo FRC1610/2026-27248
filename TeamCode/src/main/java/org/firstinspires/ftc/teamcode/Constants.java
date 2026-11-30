@@ -441,9 +441,14 @@ public final class Constants {
     public static final double TURRET_TX_DEADBAND_DEG = 0.5;
     /** Ignore Limelight results older than this (ms). */
     public static final double TURRET_MAX_VISION_AGE_MS = 100.0;
-    /** Manual override (GP2 right stick X) turret speed at full stick (deg/s). */
+    /** Manual turret (GP2 left stick X) speed at full stick (deg/s). */
     public static final double TURRET_MANUAL_RATE_DEG_PER_SEC = 120.0;
     public static final double TURRET_MANUAL_DEADBAND = 0.1;
+    /**
+     * Manual turret: how long (s) the stick must keep pushing past a limit before the turret
+     * swings around to the other end, so just reaching the limit doesn't start a full swing.
+     */
+    public static final double TURRET_MANUAL_WRAP_DWELL_SEC = 0.25;
     /**
      * Estimated turret swing speed (deg/s), used to ignore the Limelight while the turret is
      * still swinging after a large move (e.g. wrapping to the other end). Conservative estimate;

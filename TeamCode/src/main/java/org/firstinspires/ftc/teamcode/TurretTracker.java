@@ -24,7 +24,9 @@ package org.firstinspires.ftc.teamcode;
  *       turret waits at the end the target will come around to while the robot keeps turning, and
  *       the Limelight picks up the track when it comes into view.
  *   <li><b>Manual override:</b> a stick input turns the turret directly; the new direction is
- *       then held on the field.
+ *       then held on the field. Pushing the stick past a limit for TURRET_MANUAL_WRAP_DWELL_SEC
+ *       swings the turret around to the other end and keeps going the same way, the same as when
+ *       the robot spins in place.
  *   <li><b>Search</b> (optional input to {@link #update}): a second stick that turns the turret
  *       like the manual override, but only until a target is seen. It then stops working until
  *       the target has been out of view for TURRET_TARGET_LOST_TIMEOUT_SEC, the Limelight stops
@@ -89,6 +91,8 @@ public class TurretTracker {
     private boolean searchLocked = false;
     /** Time since the target was last visible (s). */
     private double targetNotSeenSec = 0;
+    /** How long the manual stick has been pushing the turret against a limit (s). */
+    private double manualAtLimitSec = 0;
 
     /** @param startPosition servo position the turret is at when tracking starts */
     public TurretTracker(double startPosition) {
@@ -252,10 +256,28 @@ public class TurretTracker {
                 && visionHoldoffSec == 0;
         boolean correcting = false;
 
-        if (Math.abs(manualInput) > Constants.TURRET_MANUAL_DEADBAND) {
-            // The stick moves the goal direction; the lead stays on top of it.
-            aimDeg = commandedDeg - leadDeg
+        boolean manual = Math.abs(manualInput) > Constants.TURRET_MANUAL_DEADBAND;
+        if (!manual) manualAtLimitSec = 0;
+        if (manual) {
+            // The stick moves the turret; the goal direction is what it points at minus the lead.
+            // Past a limit, the turret stops there; held past it for TURRET_MANUAL_WRAP_DWELL_SEC,
+            // it swings around to the other end (the same direction, just past the gap).
+            double wantedDeg = commandedDeg
                     + manualInput * Constants.TURRET_MANUAL_RATE_DEG_PER_SEC * dtSec;
+            boolean pastMax = wantedDeg > maxAngleDeg;
+            boolean pastMin = wantedDeg < minAngleDeg;
+            if (pastMax || pastMin) {
+                manualAtLimitSec += dtSec;
+                if (manualAtLimitSec >= Constants.TURRET_MANUAL_WRAP_DWELL_SEC) {
+                    wantedDeg = pastMax ? minAngleDeg : maxAngleDeg;
+                    manualAtLimitSec = 0;
+                } else {
+                    wantedDeg = pastMax ? maxAngleDeg : minAngleDeg;
+                }
+            } else {
+                manualAtLimitSec = 0;
+            }
+            aimDeg = wantedDeg - leadDeg;
             hasAim = true;
             visionHoldoffSec = Constants.TURRET_VISION_SETTLE_SEC;
             state = State.MANUAL;
