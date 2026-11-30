@@ -368,7 +368,10 @@ public final class Constants {
     public static final double TURRET_OVERDRIVE_RATIO = 3.2;
     public static final double TURRET_REDUCTION_RATIO = 2.75;
 
-    /** How long in seconds it takes for the turret to forget where the last april tag was. */
+    /**
+     * Target out of view this long (s) counts as lost: the turret search stick (GP2 left stick X)
+     * works again. Short dropouts (a ball or robot passing in front) keep it locked out.
+     */
     public static final double TURRET_TARGET_LOST_TIMEOUT_SEC = 1.0;
 
     /** How long in seconds it takes for the manual turret to forget where the last april tag was */

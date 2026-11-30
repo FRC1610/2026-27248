@@ -301,7 +301,10 @@ public class MainTeleOp extends LinearOpMode {
                 volts = robot.getBatteryVolts();
 
                 // Turret: while aiming, TurretTracker uses the turret-mounted Limelight's tx plus
-                // Pinpoint heading changes (gamepad2 right stick X = manual). Only a valid, fresh
+                // Pinpoint heading changes (gamepad2 right stick X = manual). Gamepad2 left stick X
+                // searches for the goal (e.g. when pushed sideways to it): it turns the turret only
+                // until a target is seen, then does nothing until the target has been lost for
+                // TURRET_TARGET_LOST_TIMEOUT_SEC or tracking is toggled off. Only a valid, fresh
                 // result from the selected alliance pipeline counts as a target. If the Limelight
                 // stops sending data, the turret returns to the INIT (hold) position until it
                 // comes back. When not aiming, the turret holds and the tracker starts fresh.
@@ -325,6 +328,7 @@ public class MainTeleOp extends LinearOpMode {
                             targetVisible, targetVisible ? vision.getTx() : Double.NaN,
                             vision.getControlHubTimeStampNanos(), // new frame detection
                             -gamepad2.right_stick_x, // stick right = turn clockwise (right)
+                            -gamepad2.left_stick_x,  // search; same direction, locks out on target
                             dtSec);
                     robot.setTurretPosition(turretPosition);
                 } else {
@@ -545,6 +549,10 @@ public class MainTeleOp extends LinearOpMode {
                 telemetry.addData("Target dist (in)", Double.isNaN(targetDistanceIn)
                         ? "no target" : String.format(Locale.US, "%.1f", targetDistanceIn));
                 telemetry.addData("Tracking", turretAiming ? "ON" : "OFF");
+                if (turretAiming) {
+                    telemetry.addData("Turret search (GP2 LS)",
+                            turretTracker.isSearchLocked() ? "LOCKED (target)" : "available");
+                }
                 telemetry.addData("Shoot on move (GP2 BACK)",
                         ShootTuning.SOTM_ENABLED ? "ON" : "OFF");
                 telemetry.update();
@@ -613,6 +621,7 @@ public class MainTeleOp extends LinearOpMode {
                 panels.addData("Turret", turretAiming
                         ? "TRACKING " + turretTracker.getState() : "OFF (hold)");
                 panels.addData("Turret position", robot.getTurretPosition());
+                panels.addData("Turret search locked", turretTracker.isSearchLocked());
                 panels.addData("Turret angle cmd (deg)", turretTracker.getCommandedAngleDeg());
                 panels.addData("SOTM lead (deg)", turretTracker.getLeadDeg());
                 panels.addData("SOTM velocity fwd/left (in/s)", String.format(Locale.US,

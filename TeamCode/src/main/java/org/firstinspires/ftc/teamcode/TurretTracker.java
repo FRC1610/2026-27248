@@ -25,6 +25,11 @@ package org.firstinspires.ftc.teamcode;
  *       the Limelight picks up the track when it comes into view.
  *   <li><b>Manual override:</b> a stick input turns the turret directly; the new direction is
  *       then held on the field.
+ *   <li><b>Search</b> (optional input to {@link #update}): a second stick that turns the turret
+ *       like the manual override, but only until a target is seen. It then stops working until
+ *       the target has been out of view for TURRET_TARGET_LOST_TIMEOUT_SEC, the Limelight stops
+ *       sending data, or a new tracker is made (tracking toggled off and on). Used to find the
+ *       goal when the robot is sitting sideways to it.
  *   <li><b>Shoot on the move</b> (SOTM_ENABLED, only with {@link #setTranslation} and a known
  *       goal distance): the robot's sideways motion is added each loop so the aim keeps
  *       following the goal while the robot drives or is pushed (the Pinpoint assist above only
@@ -80,6 +85,10 @@ public class TurretTracker {
     private double goalDistanceIn = Double.NaN;
     /** Lead (deg, CCW+) added to the goal direction in the last update. */
     private double leadDeg = 0;
+    /** Search stick locked out: a target has been seen and not lost since. */
+    private boolean searchLocked = false;
+    /** Time since the target was last visible (s). */
+    private double targetNotSeenSec = 0;
 
     /** @param startPosition servo position the turret is at when tracking starts */
     public TurretTracker(double startPosition) {
@@ -149,6 +158,8 @@ public class TurretTracker {
         lastFrameStampNanos = Long.MIN_VALUE;
         swinging = false;
         lastHeadingDeg = Double.NaN;
+        searchLocked = false;
+        targetNotSeenSec = 0;
         state = State.LIMELIGHT_LOST;
         return angleToPosition(commandedDeg);
     }
@@ -176,7 +187,34 @@ public class TurretTracker {
      */
     public double update(double headingRad, boolean targetVisible, double txDeg,
                          long frameStampNanos, double manualInput, double dtSec) {
+        return update(headingRad, targetVisible, txDeg, frameStampNanos, manualInput, 0, dtSec);
+    }
+
+    /**
+     * {@link #update(double, boolean, double, long, double, double)} plus a search stick.
+     *
+     * @param searchInput -1..1, positive turns the turret counter-clockwise (left); used only
+     *                    while no target has been seen (see {@link #isSearchLocked()}) and the
+     *                    manual input is in its deadband
+     */
+    public double update(double headingRad, boolean targetVisible, double txDeg,
+                         long frameStampNanos, double manualInput, double searchInput,
+                         double dtSec) {
         dtSec = Math.max(0, Math.min(dtSec, 0.1));
+
+        // Search lockout: seeing the target locks the search stick out; losing it for
+        // TURRET_TARGET_LOST_TIMEOUT_SEC hands it back. Checked before the stick is read, so the
+        // loop that first sees the target is already a vision loop.
+        if (targetVisible) {
+            searchLocked = true;
+            targetNotSeenSec = 0;
+        } else {
+            targetNotSeenSec += dtSec;
+            if (targetNotSeenSec >= Constants.TURRET_TARGET_LOST_TIMEOUT_SEC) searchLocked = false;
+        }
+        if (Math.abs(manualInput) <= Constants.TURRET_MANUAL_DEADBAND && !searchLocked) {
+            manualInput = searchInput;
+        }
 
         // Robot rotation since the last loop (deg, CCW+), from the Pinpoint.
         double rotationDeg = 0;
@@ -325,6 +363,11 @@ public class TurretTracker {
     /** Shoot-on-the-move lead (deg, CCW+) added to the goal direction in the last update. */
     public double getLeadDeg() {
         return leadDeg;
+    }
+
+    /** True while the search stick is locked out (a target was seen and not lost since). */
+    public boolean isSearchLocked() {
+        return searchLocked;
     }
 
     public double getMinAngleDeg() {
