@@ -1533,12 +1533,12 @@ the routine that will run, the Limelight pipelines and the park timeout.
 
 | Switches | Routine |
 | --- | --- |
-| Blue Scoring, Red Audience | **PRIMARY** — launch preloads, collect flower 1, launch, collect flower 2, launch, park right |
-| Blue Audience, Red Scoring | **SECONDARY** — wait for a Limelight target (flywheel off), launch preloads, drive to park right |
+| Blue Scoring, Red Audience | **PRIMARY** — launch preloads, collect flower 1, launch, collect flower 2, launch, park |
+| Blue Audience, Red Scoring | **SECONDARY** — wait for a Limelight target (flywheel off), launch preloads, drive to park |
 
 **INIT controls (gamepad 1):**
 - D-pad up / down: park timeout ± 1 s (default 26 s, range 5–29 s).
-- D-pad left / right: park position. This is disabled (`AUTO_PARK_POSITION_SELECT_ENABLED`) until a park-left path exists, so the robot always parks right.
+- D-pad left / right: park position (`AUTO_PARK_POSITION_SELECT_ENABLED`). Left parks 26 in from the right spot. The default is right.
 
 ### Automations
 - **Park timeout:** when it runs out, the auto stops whatever it's doing and drives straight to the park pose, unless it is already on its park path.

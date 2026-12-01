@@ -260,8 +260,8 @@ public final class Constants {
     public static final double AUTO_PARK_TIMEOUT_MIN_SEC = 5.0;
     public static final double AUTO_PARK_TIMEOUT_MAX_SEC = 29.0;
     /**
-     * Park position choice during INIT (gamepad1 d-pad left/right). Disabled until a park-left
-     * path exists: while false, the robot always parks RIGHT.
+     * Park position choice during INIT (gamepad1 d-pad left/right). LEFT parks 26 in from the
+     * RIGHT spot (see FullAuto.buildPoses). While false, the robot always parks RIGHT.
      */
     public static final boolean AUTO_PARK_POSITION_SELECT_ENABLED = true;
 

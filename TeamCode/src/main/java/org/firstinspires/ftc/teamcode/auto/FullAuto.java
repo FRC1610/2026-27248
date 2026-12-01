@@ -93,11 +93,11 @@ public class FullAuto extends LinearOpMode {
      */
     private double parkTimeoutSec = Constants.AUTO_PARK_TIMEOUT_DEFAULT_SEC;
 
-    /** Where to park. Only RIGHT has a path; LEFT is selectable once one is built. */
+    /** Where to park. LEFT is 26 in from RIGHT (see buildPoses). */
     public enum ParkPosition { RIGHT, LEFT }
     /**
      * Park position (gamepad1 d-pad left/right during INIT, only if
-     * AUTO_PARK_POSITION_SELECT_ENABLED). Not used yet: every park goes RIGHT.
+     * AUTO_PARK_POSITION_SELECT_ENABLED). Both modes and the park-timeout failsafe use it.
      */
     private ParkPosition parkPosition = ParkPosition.RIGHT;
 
@@ -210,7 +210,7 @@ public class FullAuto extends LinearOpMode {
     /**
      * SECONDARY: flywheel off and turret held forward, wait until the Limelight sees a valid
      * target on the alliance pipeline, then spin up and launch the preloaded balls (turret
-     * FORWARD), then drive: pull forward, flower 2 staging, park right (Secondary-Path.pp.json).
+     * FORWARD), then drive: pull forward, flower 2 staging, park (Secondary-Path.pp.json).
      * Nothing moves before the target is seen; at the park timeout the robot stops waiting (or
      * launching) and drives straight to the park pose (holding any balls not launched).
      */
@@ -235,7 +235,7 @@ public class FullAuto extends LinearOpMode {
                 }),
                 launch(SHOTS, TurretDirection.FORWARD, true), // only launch: flywheel off after
 
-                // then drive: pull forward, flower 2 staging, park right
+                // then drive: pull forward, flower 2 staging, park
                 instant(() -> secondaryDriving = true),
                 follow(follower, secondaryStarttoPullForwardRotate()),
                 follow(follower, secondaryFlower2Staging()),
@@ -246,8 +246,8 @@ public class FullAuto extends LinearOpMode {
     }
 
     /**
-     * Park pose for the park-timeout failsafe: this mode's park-right end pose. ParkPosition.LEFT
-     * has no path yet, so it parks RIGHT too.
+     * Park pose for the park-timeout failsafe: this mode's park end pose, which follows the
+     * chosen ParkPosition.
      */
     private Pose parkPose() {
         return autoMode == AutoMode.SECONDARY
@@ -305,7 +305,7 @@ public class FullAuto extends LinearOpMode {
                 followIntoFlower(primaryFlower2StagingtoFlower2Intake(), "flower 2"),
                 launch(SHOTS, TurretDirection.REVERSE, true), // last launch: flywheel off after
 
-                // park right
+                // park (left or right, chosen in INIT)
                 wedge(true),
                 instant(() -> intakeOn = false),
                 instant(() -> routineAtPath7 = true),
@@ -535,9 +535,8 @@ public class FullAuto extends LinearOpMode {
                         : "SECONDARY: wait for Limelight target, launch 4, then park.");
                 telemetry.addData("Park timeout", "%.0f s (gp1 d-pad up/down)", parkTimeoutSec);
                 if (Constants.AUTO_PARK_POSITION_SELECT_ENABLED) {
-                    telemetry.addData("Park position", "%s (gp1 d-pad left/right)%s",
-                            parkPosition, parkPosition == ParkPosition.LEFT
-                                    ? " - NO LEFT PATH YET, will park RIGHT" : "");
+                    telemetry.addData("Park position", "%s (gp1 d-pad left/right)",
+                            parkPosition);
                 }
                 telemetry.update();
                 idle();
@@ -655,7 +654,7 @@ public class FullAuto extends LinearOpMode {
                 // heading_log.csv: how auto ended and exactly what was handed to TeleOp.
                 String reason = failsafeTriggered
                         ? String.format(Locale.US, "park timeout at %.0f s (drove to park %s)",
-                        parkTimeoutSec, ParkPosition.RIGHT)
+                        parkTimeoutSec, parkPosition)
                         : autoMode == AutoMode.SECONDARY
                         ? (waitingForTarget ? "secondary: never saw a target (no launch, no park)"
                         : routineAtPath7 ? "secondary: launched, park path started"
@@ -763,7 +762,7 @@ public class FullAuto extends LinearOpMode {
     private void buildPoses(boolean red, AutoMode mode) {
         double parkYPos = 22.6932; // default y position for parking
         if (parkPosition == ParkPosition.LEFT)
-            parkYPos += 26; // add 26 inches when we're parking right
+            parkYPos += 26; // add 26 inches when we're parking left
         Pose parkZone = pose(132.0602, parkYPos, 90, red);
 
         // SECONDARY poses: auto-paths/Secondary-Path.pp.json (blue coordinates, mirrored for red).
