@@ -1436,20 +1436,23 @@ Deploy from Android Studio (Run ▶ with the Control Hub connected over USB or W
 | File / folder | What it is |
 | --- | --- |
 | `Constants.java` | All robot constants: speeds, RPMs, servo presets, pipelines, auto timing |
-| `LaunchTuning.java` | Flywheel PIDF, RPM and launch-sequence timings, editable live in Panels > Configurables |
 | `RobotHardware.java` | Hardware map, drive, mechanisms, Pinpoint, IMU, Limelight, switches |
-| `LaunchSequence.java` | Load / feed / shot-detect / unjam state machine shared by TeleOp and auto |
-| `AutoLauncher.java` | Autonomous launch: turret swing, aim, LaunchSequence, empty confirmation |
-| `TurretTracker.java`, `TurretDirection.java` | Limelight + heading turret aiming; FORWARD / REVERSE presets |
-| `FlywheelVoltageComp.java` | Scales flywheel PIDF by battery voltage |
-| `HeadingFusion.java`, `HeadingMonitor.java`, `HeadingLog.java` | Pinpoint heading with IMU backup, dropout logging |
-| `AutoHandoff.java` | Passes heading, turret and wedge state from auto to TeleOp |
-| `LaunchLog.java` | Per-step and per-shot CSV logs |
-| `RobotLights.java`, `Prism/` | goBILDA Prism LED status lights |
-| `teleop/MainTeleOp.java` | **Main 2026** — competition TeleOp |
+| `MainTeleOp.java` | **Main 2026** — competition TeleOp |
+| `HeadingFusion.java` | Pinpoint heading with IMU backup |
+| `launcher/LaunchTuning.java` | Flywheel PIDF, RPM and launch-sequence timings, editable live in Panels > Configurables |
+| `launcher/LaunchSequence.java` | Load / feed / shot-detect / unjam state machine shared by TeleOp and auto |
+| `launcher/AutoLauncher.java` | Autonomous launch: turret swing, aim, LaunchSequence, empty confirmation |
+| `launcher/LaunchOnTheMove.java` | Robot velocity and goal distance for launching on the move |
+| `launcher/FlywheelVoltageComp.java` | Scales flywheel PIDF by battery voltage |
+| `turret/TurretTracker.java`, `turret/TurretDirection.java` | Limelight + heading turret aiming; FORWARD / REVERSE presets |
+| `logging/LaunchLog.java` | Per-step and per-shot CSV logs |
+| `logging/HeadingLog.java`, `logging/HeadingMonitor.java` | Heading event log and Pinpoint dropout logging |
+| `auto/AutoHandoff.java` | Passes heading, turret and wedge state from auto to TeleOp |
+| `lights/RobotLights.java`, `lights/LightsResetOnStop.java` | goBILDA Prism LED status lights; idle color after every OpMode |
+| `Prism/` | goBILDA Prism driver, animations and `GoBildaPrismConfigurator` OpMode |
 | `auto/FullAuto.java` | **Full Auto** — competition autonomous (PRIMARY / SECONDARY) |
 | `auto/LaunchFourAuto.java` | **Launch 4 (no drive)** — launch the preloads only |
-| `teleop/*Test.java`, `LauncherTuning`, `PrismLightSetup` | Bench / setup tools |
+| `testing/` | Bench / setup OpModes: `*Test.java`, `LauncherTuning`, `PrismLightSetup` |
 | `pedro/` | Pedro Pathing constants and tuning OpModes |
 
 ## Hardware map

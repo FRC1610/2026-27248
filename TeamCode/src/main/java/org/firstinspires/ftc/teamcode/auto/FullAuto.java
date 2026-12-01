@@ -26,16 +26,15 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.internal.system.AppUtil;
-import org.firstinspires.ftc.teamcode.AutoHandoff;
-import org.firstinspires.ftc.teamcode.AutoLauncher;
+import org.firstinspires.ftc.teamcode.launcher.AutoLauncher;
 import org.firstinspires.ftc.teamcode.Constants;
 import org.firstinspires.ftc.teamcode.HeadingFusion;
-import org.firstinspires.ftc.teamcode.HeadingLog;
-import org.firstinspires.ftc.teamcode.HeadingMonitor;
-import org.firstinspires.ftc.teamcode.LaunchSequence;
+import org.firstinspires.ftc.teamcode.logging.HeadingLog;
+import org.firstinspires.ftc.teamcode.logging.HeadingMonitor;
+import org.firstinspires.ftc.teamcode.launcher.LaunchSequence;
 import org.firstinspires.ftc.teamcode.RobotHardware;
-import org.firstinspires.ftc.teamcode.LaunchLog;
-import org.firstinspires.ftc.teamcode.TurretDirection;
+import org.firstinspires.ftc.teamcode.logging.LaunchLog;
+import org.firstinspires.ftc.teamcode.turret.TurretDirection;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;

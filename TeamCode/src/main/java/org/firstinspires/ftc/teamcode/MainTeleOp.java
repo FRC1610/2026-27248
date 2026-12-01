@@ -1,4 +1,4 @@
-package org.firstinspires.ftc.teamcode.teleop;
+package org.firstinspires.ftc.teamcode;
 
 import com.bylazar.telemetry.PanelsTelemetry;
 import com.bylazar.telemetry.TelemetryManager;
@@ -13,18 +13,15 @@ import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 import org.firstinspires.ftc.robotcore.internal.system.AppUtil;
-import org.firstinspires.ftc.teamcode.AutoHandoff;
-import org.firstinspires.ftc.teamcode.Constants;
-import org.firstinspires.ftc.teamcode.HeadingFusion;
-import org.firstinspires.ftc.teamcode.HeadingLog;
-import org.firstinspires.ftc.teamcode.HeadingMonitor;
-import org.firstinspires.ftc.teamcode.RobotHardware;
-import org.firstinspires.ftc.teamcode.LaunchOnTheMove;
-import org.firstinspires.ftc.teamcode.LaunchLog;
-import org.firstinspires.ftc.teamcode.LaunchSequence;
-import org.firstinspires.ftc.teamcode.LaunchTuning;
-import org.firstinspires.ftc.teamcode.RobotLights;
-import org.firstinspires.ftc.teamcode.TurretTracker;
+import org.firstinspires.ftc.teamcode.auto.AutoHandoff;
+import org.firstinspires.ftc.teamcode.logging.HeadingLog;
+import org.firstinspires.ftc.teamcode.logging.HeadingMonitor;
+import org.firstinspires.ftc.teamcode.launcher.LaunchOnTheMove;
+import org.firstinspires.ftc.teamcode.logging.LaunchLog;
+import org.firstinspires.ftc.teamcode.launcher.LaunchSequence;
+import org.firstinspires.ftc.teamcode.launcher.LaunchTuning;
+import org.firstinspires.ftc.teamcode.lights.RobotLights;
+import org.firstinspires.ftc.teamcode.turret.TurretTracker;
 
 import java.io.BufferedWriter;
 import java.io.File;

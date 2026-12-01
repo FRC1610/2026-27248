@@ -121,7 +121,7 @@ The Prism RGB LED driver connects to an I2C port. In **Configure Robot**, add it
 port's I2C bus as **goBILDA® Prism RGB LED Driver** named `prism`. The driver and
 **Prism Configurator** come from goBILDA's
 [FtcRobotController-Add-Prism](https://github.com/goBILDA-Official/FtcRobotController-Add-Prism/tree/Add-Prism/TeamCode/src/main/java/org/firstinspires/ftc/teamcode)
-(`TeamCode/.../Prism/`, `GoBildaPrismConfigurator.java`).
+(`TeamCode/.../Prism/`, including `GoBildaPrismConfigurator.java`).
 
 Run **Prism Light Setup** (Test group) once and press A: it sets the strip length to 48 LEDs,
 saves these Artboards to the Prism and makes Artboard 0 play at power-on. They persist across

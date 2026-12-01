@@ -1,11 +1,11 @@
-package org.firstinspires.ftc.teamcode.teleop;
+package org.firstinspires.ftc.teamcode.testing;
 
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.Utility;
 
 import org.firstinspires.ftc.teamcode.Constants;
 import org.firstinspires.ftc.teamcode.Prism.GoBildaPrismDriver;
-import org.firstinspires.ftc.teamcode.RobotLights;
+import org.firstinspires.ftc.teamcode.lights.RobotLights;
 
 /**
  * One-time setup for the goBILDA Prism ("prism"): saves the robot's light Artboards to the

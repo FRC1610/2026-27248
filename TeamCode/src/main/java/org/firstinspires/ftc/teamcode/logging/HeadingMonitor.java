@@ -1,5 +1,6 @@
-package org.firstinspires.ftc.teamcode;
+package org.firstinspires.ftc.teamcode.logging;
 
+import org.firstinspires.ftc.teamcode.HeadingFusion;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;

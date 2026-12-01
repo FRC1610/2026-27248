@@ -1,4 +1,4 @@
-package org.firstinspires.ftc.teamcode;
+package org.firstinspires.ftc.teamcode.logging;
 
 import org.firstinspires.ftc.robotcore.internal.system.AppUtil;
 

@@ -1,5 +1,7 @@
-package org.firstinspires.ftc.teamcode;
+package org.firstinspires.ftc.teamcode.logging;
 
+import org.firstinspires.ftc.teamcode.launcher.LaunchSequence;
+import org.firstinspires.ftc.teamcode.launcher.LaunchTuning;
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileWriter;
