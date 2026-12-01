@@ -55,6 +55,9 @@ import java.util.function.BooleanSupplier;
  *   <li>Launch 1, turret FORWARD: the preloaded balls, before moving.
  *   <li>primaryStarttoFlower1Staging, wedge down; primaryFlower1StagingtoFlower1Intake with the intake
  *       on; primaryFlower1IntaketoFlower1Staging, wedge up, intake off.
+ *   <li>Hive check (only if AUTO_HIVE_CHECK_ENABLED, see {@link #hiveCheck()}): if goal 1 is
+ *       still in its original position, primaryFlower1StagingtoStart, launch at goal 1 (turret
+ *       FORWARD, flywheel off after), primaryStarttoPark, and the steps below are skipped.
  *   <li>primaryFlower1StagingtoFlower2: the robot ends up backwards, so the turret is pre-turned to
  *       REVERSE while driving; then launch 2, turret REVERSE.
  *   <li>primaryFlower2toFlower2Staging, wedge down, primaryFlower2StagingtoFlower2Intake; launch 3, turret
@@ -135,6 +138,15 @@ public class FullAuto extends LinearOpMode {
      */
     private boolean possessionClear = true;
     private boolean routineAtPath7 = false;
+    /** PRIMARY hive check (hiveCheck()): running now, and what it found. */
+    private boolean hiveCheckRunning = false;
+    private double hiveCheckStartSec = 0;
+    private int hiveCheckMaxTags = 0;
+    /** The hive check saw goal 1 still in its original position: go back and launch at it. */
+    private boolean hiveNotTipped = false;
+    private String hiveCheckResult = null;
+    /** PRIMARY: driving back to the start to launch at goal 1 (hive check: not tipped). */
+    private boolean returningToGoal1 = false;
     private boolean failsafeTriggered = false;
     /** Routine chosen at START from the alliance and start-position switches. */
     private AutoMode autoMode = AutoMode.PRIMARY;
@@ -188,6 +200,9 @@ public class FullAuto extends LinearOpMode {
     private Pose primaryFlower2toFlower2StagingStart, primaryFlower2toFlower2Staging;
     private Pose primaryFlower2StagingtoFlower2IntakeStart, primaryFlower2StagingtoFlower2Intake;
     private Pose primaryFlower2IntaketoParkRightStart, primaryFlower2IntaketoParkRight;
+    /** Hive check, not tipped: flower 1 staging back to the start, then start to park. */
+    private Pose primaryFlower1StagingtoStartStart, primaryFlower1StagingtoStart;
+    private Pose primaryStarttoParkStart, primaryStarttoPark;
 
     /**
      * Which routine runs, from the alliance and start-position switches:
@@ -286,6 +301,19 @@ public class FullAuto extends LinearOpMode {
                 wedge(true),
                 instant(() -> intakeOn = false),
 
+                // hive check (AUTO_HIVE_CHECK_ENABLED): if goal 1 is still in its original
+                // position, go back to the start, launch at goal 1 and park; otherwise flower 2.
+                hiveCheck(),
+                conditional(() -> hiveNotTipped, returnToGoal1Routine(), flower2Routine())
+        );
+    }
+
+    /**
+     * PRIMARY after the goal 1 check, normal case (goal 1 tipped up, not seen, or the check is
+     * off): cross to flower 2, launch 2, collect flower 2, launch 3, park.
+     */
+    private Command flower2Routine() {
+        return sequential(
                 // flower 1 staging -> flower 2: the robot ends up backwards, so turn the turret
                 // to REVERSE while driving, then launch 2 (turret reverse)
                 instant(() -> {
@@ -325,6 +353,89 @@ public class FullAuto extends LinearOpMode {
 //                wedge(true),
 //                instant(() -> routineAtPath7 = true),
 //                follow(follower, path7())
+        );
+    }
+
+    /**
+     * PRIMARY hive check at flower 1 staging (only if AUTO_HIVE_CHECK_ENABLED): the robot holds
+     * still for up to AUTO_HIVE_CHECK_SEC while the Limelight looks at goal 1 on the start-side
+     * pipeline (turret where launch 1 left it). A fresh, valid result with at least
+     * AUTO_HIVE_CHECK_MIN_TAGS tags means goal 1 is still in its original position (not tipped
+     * up): hiveNotTipped. No such result in time means tipped up, or it couldn't tell, and the
+     * routine carries on to flower 2 as before. Logged as HIVE_CHECK_START / HIVE_CHECK_END.
+     */
+    private Command hiveCheck() {
+        return sequential(
+                instant(() -> {
+                    hiveNotTipped = false;
+                    if (!Constants.AUTO_HIVE_CHECK_ENABLED) return;
+                    hiveCheckRunning = true;
+                    hiveCheckStartSec = autoTimer.seconds();
+                    hiveCheckMaxTags = 0;
+                    launchLog.note(hiveCheckStartSec, "HIVE_CHECK_START", String.format(
+                                    Locale.US, "pipeline=%d;min_tags=%d;window_s=%.1f",
+                                    startSidePipeline, Constants.AUTO_HIVE_CHECK_MIN_TAGS,
+                                    Constants.AUTO_HIVE_CHECK_SEC),
+                            flywheelSetpointRpm, robot.getFlywheelRpm());
+                }),
+                waitUntil(() -> {
+                    if (!hiveCheckRunning) return true;
+                    int tags = goal1TagsSeen();
+                    hiveCheckMaxTags = Math.max(hiveCheckMaxTags, tags);
+                    if (tags >= Constants.AUTO_HIVE_CHECK_MIN_TAGS) hiveNotTipped = true;
+                    return hiveNotTipped
+                            || autoTimer.seconds() - hiveCheckStartSec >= Constants.AUTO_HIVE_CHECK_SEC;
+                }),
+                instant(() -> {
+                    if (!hiveCheckRunning) return;
+                    hiveCheckRunning = false;
+                    double nowSec = autoTimer.seconds();
+                    hiveCheckResult = hiveNotTipped ? "NOT TIPPED: back to goal 1"
+                            : "TIPPED or not seen: on to flower 2";
+                    Pose here = follower.pose();
+                    launchLog.note(nowSec, "HIVE_CHECK_END", String.format(Locale.US,
+                                    "result=%s;waited_s=%.2f;max_tags=%d;x=%.1f;y=%.1f",
+                                    hiveNotTipped ? "NOT_TIPPED" : "TIPPED_OR_NOT_SEEN",
+                                    nowSec - hiveCheckStartSec, hiveCheckMaxTags,
+                                    here.x(), here.y()),
+                            flywheelSetpointRpm, robot.getFlywheelRpm());
+                })
+        );
+    }
+
+    /**
+     * Tags in a fresh, valid Limelight result from the start-side pipeline (goal 1's tags), or 0.
+     * Reads the Limelight.
+     */
+    private int goal1TagsSeen() {
+        robot.selectLimelightPipeline(startSidePipeline);
+        robot.refreshLimelightResult();
+        LLResult result = robot.getLatestLimelightResult();
+        if (result == null || !result.isValid()
+                || result.getPipelineIndex() != robot.getSelectedVisionPipeline()
+                || result.getStaleness() > Constants.TURRET_MAX_VISION_AGE_MS) {
+            return 0;
+        }
+        java.util.List<?> tags = result.getFiducialResults();
+        return tags == null ? 0 : tags.size();
+    }
+
+    /**
+     * PRIMARY when the hive check found goal 1 still in its original position: drive from
+     * flower 1 staging back to the start, launch the flower 1 balls at goal 1 (turret FORWARD,
+     * the last launch), then park. Flower 2 is skipped.
+     */
+    private Command returnToGoal1Routine() {
+        return sequential(
+                instant(() -> returningToGoal1 = true),
+                follow(follower, primaryFlower1StagingtoStart()),
+                waitForArrival(primaryFlower1StagingtoStart, 1.5, 3.0),
+                launch(SHOTS, TurretDirection.FORWARD, true), // last launch: flywheel off after
+
+                // park (left or right, chosen in INIT)
+                instant(() -> routineAtPath7 = true),
+                follow(follower, primaryStarttoPark()),
+                waitForArrival(primaryStarttoPark, 1.5, 2.0)
         );
     }
 
@@ -538,6 +649,10 @@ public class FullAuto extends LinearOpMode {
                     telemetry.addData("Park position", "%s (gp1 d-pad left/right)",
                             parkPosition);
                 }
+                if (mode == AutoMode.PRIMARY) {
+                    telemetry.addData("Hive check", Constants.AUTO_HIVE_CHECK_ENABLED
+                            ? "ON (goal 1 not tipped: back to start, launch, park)" : "OFF");
+                }
                 telemetry.update();
                 idle();
             }
@@ -566,9 +681,10 @@ public class FullAuto extends LinearOpMode {
                             robot.getStartPositionName(), autoMode,
                             Math.toDegrees(start.heading())));
             launchLog.note(0, "AUTO_MODE", String.format(Locale.US, "mode=%s;alliance=%s;"
-                            + "start_side=%s;park_timeout_s=%.0f;park=%s", autoMode,
+                            + "start_side=%s;park_timeout_s=%.0f;park=%s;hive_check=%b", autoMode,
                     robot.isRedAlliance() ? "RED" : "BLUE", robot.getStartPositionName(),
-                    parkTimeoutSec, parkPosition),
+                    parkTimeoutSec, parkPosition,
+                    autoMode == AutoMode.PRIMARY && Constants.AUTO_HIVE_CHECK_ENABLED),
                     flywheelSetpointRpm, robot.getFlywheelRpm());
 
             autoTimer.reset();
@@ -620,6 +736,12 @@ public class FullAuto extends LinearOpMode {
                     telemetry.addData("Waiting for Limelight target", "%.1f s",
                             nowSec - targetWaitStartSec);
                 }
+                if (hiveCheckRunning) {
+                    telemetry.addData("Hive check", "%.1f s, most tags seen %d",
+                            nowSec - hiveCheckStartSec, hiveCheckMaxTags);
+                } else if (hiveCheckResult != null) {
+                    telemetry.addData("Hive check", hiveCheckResult);
+                }
                 if (failsafeTriggered) telemetry.addLine("!! FAILSAFE ACTIVATED !!");
                 if (!launcher.isFinished()) {
                     telemetry.addData("Launch " + launchNumber, "%s (%s)",
@@ -660,6 +782,9 @@ public class FullAuto extends LinearOpMode {
                         : routineAtPath7 ? "secondary: launched, park path started"
                         : secondaryDriving ? "secondary: launched, stopped while driving"
                         : "secondary: stopped during the launch")
+                        : routineAtPath7 && returningToGoal1
+                        ? "hive not tipped: launched at goal 1, park path started"
+                        : returningToGoal1 ? "hive not tipped: stopped before the park path"
                         : routineAtPath7 ? "park path (routine reached primaryFlower2IntaketoParkRight)"
                         : "stopped mid-routine (driver stop or 30 s timer)";
                 double pedroHeading = Double.NaN;
@@ -790,6 +915,13 @@ public class FullAuto extends LinearOpMode {
         primaryFlower2StagingtoFlower2Intake = pose(94.4523, 12.9919, -90, red);
         primaryFlower2IntaketoParkRightStart = pose(94.4523, 12.9919, -90, red);
         primaryFlower2IntaketoParkRight = parkZone;
+
+        // Hive check, not tipped (not in the .pp.json files yet): straight lines from flower 1
+        // staging back to the start, and from the start to the park pose.
+        primaryFlower1StagingtoStartStart = primaryFlower1IntaketoFlower1Staging;
+        primaryFlower1StagingtoStart = primaryStart;
+        primaryStarttoParkStart = primaryStart;
+        primaryStarttoPark = parkZone;
     }
 
     public Path primaryStarttoFlower1Staging() {
@@ -862,5 +994,15 @@ public class FullAuto extends LinearOpMode {
     public Path primaryFlower2IntaketoParkRight() {
         return Paths.line(primaryFlower2IntaketoParkRightStart, primaryFlower2IntaketoParkRight)
                 .linear(primaryFlower2IntaketoParkRightStart, primaryFlower2IntaketoParkRight);
+    }
+
+    public Path primaryFlower1StagingtoStart() {
+        return Paths.line(primaryFlower1StagingtoStartStart, primaryFlower1StagingtoStart)
+                .linear(primaryFlower1StagingtoStartStart, primaryFlower1StagingtoStart);
+    }
+
+    public Path primaryStarttoPark() {
+        return Paths.line(primaryStarttoParkStart, primaryStarttoPark)
+                .linear(primaryStarttoParkStart, primaryStarttoPark);
     }
 }

@@ -265,8 +265,22 @@ public final class Constants {
      */
     public static final boolean AUTO_PARK_POSITION_SELECT_ENABLED = true;
 
+    /**
+     * FullAuto PRIMARY hive check at flower 1 staging, after collecting: the robot holds still
+     * for up to AUTO_HIVE_CHECK_SEC while the Limelight looks at goal 1 on the start-side
+     * pipeline. A valid result with at least AUTO_HIVE_CHECK_MIN_TAGS tags means goal 1 is still
+     * in its original position (not tipped up): the robot drives back to the start, launches
+     * the flower 1 balls at goal 1 and parks, skipping flower 2. Otherwise it goes on to flower 2
+     * as usual. Off until the Limelight can reliably see both tags from flower 1 staging.
+     */
     public static final boolean AUTO_HIVE_CHECK_ENABLED = false;
     public static final double AUTO_HIVE_CHECK_SEC = 3.0;
+    /**
+     * Tags needed in one result to count goal 1 as in its original position. 2 matches a
+     * pipeline set to be valid only with two tags; 1 leaves the decision to the pipeline alone.
+     */
+    public static final int AUTO_HIVE_CHECK_MIN_TAGS = 2;
+    /** Outtake (reverse intake and uptake). Not used yet. */
     public static final double AUTO_OUTTAKE_SEC = 1.5;
     public static final double AUTO_OUTTAKE_INTAKE_POWER = -1.0;
     public static final double AUTO_OUTTAKE_UPTAKE_POWER = -1.0;

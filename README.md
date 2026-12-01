@@ -1546,6 +1546,10 @@ the routine that will run, the Limelight pipelines and the park timeout.
   - Launches that end STUCK or TIMEOUT are retried.
   - If the robot still isn't confirmed empty, the next collection steps are skipped, so it never holds more than 4 balls.
 - **Last launch:** turns the flywheel off and returns the turret to the hold position.
+- **Hive check (PRIMARY, off by default, `AUTO_HIVE_CHECK_ENABLED`):** after collecting flower 1, the robot waits at flower 1 staging for up to 3 s (`AUTO_HIVE_CHECK_SEC`) while the Limelight looks at goal 1 on the start-side pipeline.
+  - A valid result with at least 2 tags (`AUTO_HIVE_CHECK_MIN_TAGS`) means goal 1 is still in its original position. The robot drives straight back to the start, launches the flower 1 balls at goal 1, then drives straight to park. Flower 2 is skipped.
+  - Otherwise (tipped up, or not seen in time) the routine carries on to flower 2 as usual.
+  - Off until the Limelight can reliably see both tags from flower 1 staging. The return and park paths are straight lines that are not in the `.pp.json` files yet.
 - **Flower intake:** the flower intake paths end softly (slower, looser end conditions, with a 2 s cutoff), then the robot holds its position instead of pushing into the flower.
 - **SECONDARY start:** adds a 180° heading offset, used through TeleOp too, so leave the switches as set.
 - **Handoff to TeleOp:** heading, turret position and wedge UP/DOWN are passed to Main 2026 (valid for 120 s). Main 2026 is preselected after Full Auto.
@@ -1683,7 +1687,7 @@ Columns: `t_s`, `event`, `burst`, `ball` (shots so far in the burst), `state` (l
 | `EMERGENCY` | Operator: emergency FWD (GP2 RB), REV (GP2 LB) or off |
 | `SPEED` | Driver: full/slow drive speed (GP1 left stick button) |
 | `HEADING_RESET` | Driver: heading reset (GP1 START), with the heading before |
-| Auto only | `AUTO_MODE`, `LAUNCH_START`, `SWING_DONE`, `TURRET`, `AIMED`, `WAIT_NEXT_BALL`, `NEXT_BALL`, `LAUNCH_END`, `LAUNCH_ABORT`, `LAUNCH_RETRY`, `POSSESSION_GUARD`, `CONFIRM_EMPTY`, `COLLECT_SKIPPED`, `FLOWER_INTAKE_END`, `SECONDARY_WAIT_TARGET`, `SECONDARY_TARGET_SEEN`, `FAILSAFE` |
+| Auto only | `AUTO_MODE`, `LAUNCH_START`, `SWING_DONE`, `TURRET`, `AIMED`, `WAIT_NEXT_BALL`, `NEXT_BALL`, `LAUNCH_END`, `LAUNCH_ABORT`, `LAUNCH_RETRY`, `POSSESSION_GUARD`, `CONFIRM_EMPTY`, `COLLECT_SKIPPED`, `FLOWER_INTAKE_END`, `SECONDARY_WAIT_TARGET`, `SECONDARY_TARGET_SEEN`, `HIVE_CHECK_START`, `HIVE_CHECK_END`, `FAILSAFE` |
 
 ### `heading_log.csv`
 
