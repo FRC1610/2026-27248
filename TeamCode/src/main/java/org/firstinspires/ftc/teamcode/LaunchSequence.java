@@ -40,8 +40,10 @@ package org.firstinspires.ftc.teamcode;
  *       than Constants.LAUNCH_BALL_CAPACITY shots this burst (so a ball should still be in the
  *       robot), if no ball reaches the beam within INTAKE_JAM_TIMEOUT_SEC the intake runs at
  *       INTAKE_UNJAM_POWER (reverse) for INTAKE_UNJAM_REVERSE_SEC, then forward again
- *       ({@link #isIntakeReversing()}), up to MAX_INTAKE_UNJAMS_PER_BALL times per ball. After
- *       that it keeps loading forward.
+ *       ({@link #isIntakeReversing()}), up to MAX_INTAKE_UNJAMS_PER_BALL times per ball; from
+ *       the second pulse on a ball it uses INTAKE_UNJAM_STRONG_POWER for
+ *       INTAKE_UNJAM_STRONG_REVERSE_SEC ({@link #getIntakeUnjamPower()}). After that it keeps
+ *       loading forward.
  * </ul>
  */
 public class LaunchSequence {
@@ -153,7 +155,7 @@ public class LaunchSequence {
         }
         if (intakeReversing) {
             intakeReverseSec += dtSec;
-            if (intakeReverseSec >= LaunchTuning.INTAKE_UNJAM_REVERSE_SEC) {
+            if (intakeReverseSec >= intakeUnjamReverseSec()) {
                 intakeReversing = false;
                 loadWaitSec = 0; // give the forward intake a full timeout again
             }
@@ -347,9 +349,24 @@ public class LaunchSequence {
         if (state != State.IDLE && state != State.HOLDING) state = State.IDLE;
     }
 
-    /** True while the intake should run at INTAKE_UNJAM_POWER (reverse) to free a jammed ball. */
+    /** True while the intake should run at {@link #getIntakeUnjamPower()} to free a jammed ball. */
     public boolean isIntakeReversing() {
         return intakeReversing;
+    }
+
+    /**
+     * Intake power for the current jam-clear pulse: INTAKE_UNJAM_POWER (gentle) for the first
+     * pulse on a ball, INTAKE_UNJAM_STRONG_POWER from the second.
+     */
+    public double getIntakeUnjamPower() {
+        return intakeUnjamsThisBall >= 2 ? LaunchTuning.INTAKE_UNJAM_STRONG_POWER
+                : LaunchTuning.INTAKE_UNJAM_POWER;
+    }
+
+    /** Length (s) of the current jam-clear pulse; longer from the second pulse on a ball. */
+    private double intakeUnjamReverseSec() {
+        return intakeUnjamsThisBall >= 2 ? LaunchTuning.INTAKE_UNJAM_STRONG_REVERSE_SEC
+                : LaunchTuning.INTAKE_UNJAM_REVERSE_SEC;
     }
 
     /** Total intake jam-clear reverses this OpMode. */

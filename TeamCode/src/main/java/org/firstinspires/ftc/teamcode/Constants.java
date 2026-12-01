@@ -178,9 +178,11 @@ public final class Constants {
     public static final double LAUNCH_NUDGE_INTAKE_POWER = 1.0;
     /**
      * Stuck ball: uptake fed forward this long (s) with no shot (timed from the start of feeding,
-     * and again from the ball passing the beam). Normal phases take <= ~0.37 s.
+     * and again from the ball passing the beam). 2026-11-30: beam-to-shot took 0.21 s typically,
+     * 0.48 s at the 99th percentile; at 0.5 s, 7 of 34 unjams fired just before the shot
+     * (beam-to-shot 0.58-0.62 s). 0.7 s skips those and delays a real jam-clear by 0.2 s.
      */
-    public static final double UPTAKE_STUCK_TIMEOUT_SEC = 0.5;
+    public static final double UPTAKE_STUCK_TIMEOUT_SEC = 0.7;
     /** Stuck ball: uptake power (negative = reverse) used to back the ball up to the beam. */
     public static final double UPTAKE_UNJAM_POWER = -1.0;
     /** Longest reverse (s) while waiting for the stuck ball to reach the beam. */
@@ -216,16 +218,27 @@ public final class Constants {
      */
     public static final double INTAKE_UNJAM_POWER = -0.4;
     public static final double INTAKE_UNJAM_REVERSE_SEC = 0.15;
+    /**
+     * Stronger pulse used from the 2nd jam-clear pulse on the same ball. 2026-11-30: the first
+     * gentle pulse freed 12 of 20 jams, but repeating it freed only 2 of 9. Kept short of the
+     * -1.0 / 0.25 s that pushed balls out of the intake (2026-11-29). Starting value; tune.
+     */
+    public static final double INTAKE_UNJAM_STRONG_POWER = -0.6;
+    public static final double INTAKE_UNJAM_STRONG_REVERSE_SEC = 0.2;
     /** Jam-clear pulses per ball; after that loading just keeps running forward. */
     public static final int MAX_INTAKE_UNJAMS_PER_BALL = 3;
 
     // ---- Autonomous launch (AutoLauncher) ----
     /**
      * Out of balls: if the launch sequence has been loading (intake + uptake running) this long
-     * (s) without indexBeam1 seeing the next ball, the robot is treated as empty and the launch
-     * ends early. Must cover the slowest intake-to-beam trip. Starting value; tune.
+     * (s) without indexBeam1 seeing the next ball, the launch ends early (OUT_OF_BALLS). Must
+     * cover the slowest intake-to-beam trip plus all MAX_INTAKE_UNJAMS_PER_BALL jam-clear
+     * pulses: pulses start at ~1.0, ~2.15 and ~3.35 s, and a freed ball reached the beam
+     * 0.33-0.8 s after its pulse started (2026-11-30). At 2.5 s only 2 pulses fitted, and 3
+     * launches ended with balls still inside. If a pulse fired during the wait, the robot is NOT
+     * counted as empty.
      */
-    public static final double AUTO_NO_BALL_TIMEOUT_SEC = 2.5;
+    public static final double AUTO_NO_BALL_TIMEOUT_SEC = 4.2;
     /**
      * Longest wait (s) for the turret to lock on the target (after swinging to the launch's start
      * direction) before launching anyway from where it points.
@@ -246,10 +259,15 @@ public final class Constants {
      * the TeleOp handoff to the IMU-based heading.
      */
     public static final double AUTO_HEADING_REALIGN_MIN_DEG = 45.0;
+    /**
+     * FullAuto INIT warning: the IMU (zeroed at INIT) has turned more than this (deg), so the
+     * robot was moved after INIT, while the Pinpoint's own IMU was calibrating.
+     */
+    public static final double AUTO_INIT_TURNED_WARN_DEG = 2.0;
     /** Extra launch attempts (FullAuto) when a launch ends without confirming the robot empty. */
     public static final int AUTO_LAUNCH_EMPTY_RETRIES = 1;
     /** Time limit (s) for each extra launch attempt. */
-    public static final double AUTO_LAUNCH_RETRY_TIMEOUT_SEC = 4.0;
+    public static final double AUTO_LAUNCH_RETRY_TIMEOUT_SEC = 5.0;
     /**
      * Park timeout (s into auto, FullAuto): at this time the routine is abandoned (any launch
      * stopped) and the robot drives to the park pose. Default; adjustable during INIT with
@@ -362,6 +380,12 @@ public final class Constants {
     public static final double HEADING_AGREE_DEG = 3.0;
     /** ...for this many loops in a row before it is used again. */
     public static final int PINPOINT_RETRUST_LOOPS = 25;
+    /**
+     * Heading writes to a distrusted Pinpoint before giving up on writing (HeadingFusion): then a
+     * Pinpoint within HEADING_JUMP_DEG of the IMU-based heading is used as it is. 2026-11-30: one
+     * TeleOp wrote it ~820 times, each reading back ~3 deg off, and never trusted it again.
+     */
+    public static final int HEADING_REALIGN_MAX_WRITES = 3;
 
     // ---- Full Auto: driving into a flower (FullAuto.followIntoFlower / flowerIntakeModifiers) ----
     /**

@@ -72,7 +72,8 @@ import java.util.function.BooleanSupplier;
  *
  * <p><b>Possession guard (max 4 balls):</b> each launch only counts as finished-empty once the
  * beam has seen no further ball after the 4th shot (AutoLauncher, AUTO_EMPTY_CONFIRM_SEC; extra
- * balls found are launched too). A launch that ends STUCK or TIMEOUT is retried
+ * balls found are launched too). A launch that ends STUCK, TIMEOUT, or out of balls after intake
+ * jam-clear pulses that freed nothing is retried for the balls not launched yet
  * (AUTO_LAUNCH_EMPTY_RETRIES, time allowing); if the robot still isn't confirmed empty, the next
  * collection steps (flower wedge down, intake on) are skipped, logged as POSSESSION_GUARD /
  * COLLECT_SKIPPED.
@@ -534,6 +535,9 @@ public class FullAuto extends LinearOpMode {
      */
     private Command launch(int count, TurretDirection direction, boolean lastLaunch) {
         final int[] retriesLeft = new int[1];
+        // Balls still expected: the robot holds at most `count`, so a retry only needs to find
+        // the ones not launched yet; launching those confirms it empty.
+        final int[] ballsLeft = new int[1];
         return sequential(
                 instant(() -> {
                     intakeOn = false; // the launcher runs the intake itself
@@ -543,12 +547,13 @@ public class FullAuto extends LinearOpMode {
                             String.format(Locale.US, "launch=%d;direction=%s;x=%.1f;y=%.1f",
                                     launchNumber, direction, here.x(), here.y()));
                     retriesLeft[0] = Constants.AUTO_LAUNCH_EMPTY_RETRIES;
+                    ballsLeft[0] = count;
                     launcher.start(count, flywheelSetpointRpm, LAUNCH_TIMEOUT_SEC, direction,
                             pipelineFor(direction));
                 }),
                 // Possession safety: if the launch ended without confirming the robot empty
-                // (STUCK or TIMEOUT), launch again (AUTO_LAUNCH_EMPTY_RETRIES times, time
-                // allowing) to clear any ball still inside.
+                // (STUCK, TIMEOUT, or out of balls with an intake jam not cleared), launch again
+                // (AUTO_LAUNCH_EMPTY_RETRIES times, time allowing) for the balls not launched yet.
                 waitUntil(() -> {
                     if (!launcher.isFinished()) return false;
                     double nowSec = autoTimer.seconds();
@@ -557,11 +562,14 @@ public class FullAuto extends LinearOpMode {
                         return true;
                     }
                     retriesLeft[0]--;
+                    ballsLeft[0] = Math.max(1, ballsLeft[0] - launcher.getShots());
                     launchLog.note(nowSec, "LAUNCH_RETRY", String.format(Locale.US,
-                                    "launch=%d;previous=%s;reason=not confirmed empty",
-                                    launchNumber, launcher.getSummary()),
+                                    "launch=%d;previous=%s;reason=%s;max_shots=%d",
+                                    launchNumber, launcher.getSummary(),
+                                    launcher.isIntakeJamUnresolved() ? "intake jam not cleared"
+                                            : "not confirmed empty", ballsLeft[0]),
                             flywheelSetpointRpm, robot.getFlywheelRpm());
-                    launcher.start(count, flywheelSetpointRpm,
+                    launcher.start(ballsLeft[0], flywheelSetpointRpm,
                             Constants.AUTO_LAUNCH_RETRY_TIMEOUT_SEC, direction,
                             pipelineFor(direction));
                     return false;
@@ -641,6 +649,15 @@ public class FullAuto extends LinearOpMode {
                 telemetry.addData("Alliance", robot.isRedAlliance() ? "RED" : "BLUE");
                 telemetry.addData("Starting side", robot.getStartPositionName());
                 telemetry.addData("Auto mode", mode);
+                // The Pinpoint calibrates its IMU at INIT (robot must be still). 2026-11-30: the
+                // IMU had turned 4.6 deg by START in the one run where Pinpoint and IMU then
+                // disagreed by up to 46 deg.
+                double initTurnDeg = Math.abs(Math.toDegrees(robot.readImuYawRadians()));
+                if (initTurnDeg > Constants.AUTO_INIT_TURNED_WARN_DEG) {
+                    telemetry.addLine(String.format(Locale.US, "!! Robot turned %.1f deg since "
+                            + "INIT. If it was moving when INIT was pressed, press INIT again "
+                            + "with it still (the Pinpoint calibrates at INIT) !!", initTurnDeg));
+                }
                 telemetry.addLine(mode == AutoMode.PRIMARY
                         ? "PRIMARY: full path routine (hive already tipped up)"
                         : "SECONDARY: wait for Limelight target, launch 4, then park.");
@@ -845,7 +862,14 @@ public class FullAuto extends LinearOpMode {
                             write, here.x(), here.y()));
             if (write) {
                 follower.setPose(poseFactory.of(here.x(), here.y(), Math.toDegrees(realign)));
+                headingFusion.noteRealignWritten();
             }
+        }
+        double acceptedDeg = headingFusion.takeAcceptedOffsetDeg();
+        if (!Double.isNaN(acceptedDeg)) {
+            headingMonitor.log(nowSec, "PINPOINT_ACCEPTED", String.format(Locale.US,
+                    "offset_deg=%.2f;writes=%d (realign writes didn't fix it: Pinpoint used as "
+                            + "it is)", acceptedDeg, Constants.HEADING_REALIGN_MAX_WRITES));
         }
     }
 

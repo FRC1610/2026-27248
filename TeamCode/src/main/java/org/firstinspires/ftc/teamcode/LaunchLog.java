@@ -263,7 +263,8 @@ public class LaunchLog {
                     actualRpm, underspeed, uptakeRpm, intakePower, volts);
         }
         if (seq.didIntakeUnjamStartThisLoop()) {
-            event(nowSec, "INTAKE_UNJAM", st, "try " + seq.getIntakeUnjamsThisBall(),
+            event(nowSec, "INTAKE_UNJAM", st, String.format(Locale.US, "try %d;power=%.2f",
+                            seq.getIntakeUnjamsThisBall(), seq.getIntakeUnjamPower()),
                     setpointRpm, actualRpm, underspeed, uptakeRpm, intakePower, volts);
         }
 

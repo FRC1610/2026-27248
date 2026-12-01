@@ -1543,7 +1543,8 @@ the routine that will run, the Limelight pipelines and the park timeout.
 ### Automations
 - **Park timeout:** when it runs out, the auto stops whatever it's doing and drives straight to the park pose, unless it is already on its park path.
 - **Possession guard:** a launch only counts as finished once the beam has seen no ball for 1 s after the last shot.
-  - Launches that end STUCK or TIMEOUT are retried.
+  - Launches that end STUCK or TIMEOUT are retried, and so are launches that run out of balls right after intake jam-clear pulses that freed nothing (a ball is probably still jammed). The retry only looks for the balls not launched yet.
+  - Out of balls means no ball reached the beam for 4.2 s (`AUTO_NO_BALL_TIMEOUT_SEC`), long enough for all 3 jam-clear pulses.
   - If the robot still isn't confirmed empty, the next collection steps are skipped, so it never holds more than 4 balls.
 - **Last launch:** turns the flywheel off and returns the turret to the hold position.
 - **Hive check (PRIMARY, off by default, `AUTO_HIVE_CHECK_ENABLED`):** after collecting flower 1, the robot waits at flower 1 staging for up to 3 s (`AUTO_HIVE_CHECK_SEC`) while the Limelight looks at goal 1 on the start-side pipeline.
@@ -1558,12 +1559,13 @@ the routine that will run, the Limelight pipelines and the park timeout.
 - **Launch sequence (hold A):**
   - stages a ball at the beam, waits for the flywheel to reach speed, and feeds;
   - detects each shot by the flywheel RPM dip;
-  - reverses and re-pushes a stuck ball;
+  - reverses and re-pushes a stuck ball (no shot 0.7 s after the ball passes the beam, `UPTAKE_STUCK_TIMEOUT_SEC`);
+  - pulses the intake in reverse when the next ball doesn't reach the beam within 1 s: a gentle pulse first (−0.4 for 0.15 s), then stronger ones (−0.6 for 0.2 s, `INTAKE_UNJAM_STRONG_POWER`), up to 3 per ball;
   - the first shot after spin-up waits until the flywheel is within 50 RPM of the setpoint.
 - **Flywheel voltage compensation:** the PIDF gains are scaled by 11.7 V / filtered battery voltage. This can be switched off in Panels.
 - **Uptake interlock:** the uptake can't feed forward unless the flywheel is on and up to speed (loading to the beam is allowed).
 - **Turret tracking:** the turret aims using the Limelight tx, with heading-change assist. It returns to the hold position if the Limelight stops sending.
-- **Heading backup:** the IMU takes over when the Pinpoint drops out, and the Pinpoint heading is corrected when it comes back.
+- **Heading backup:** the IMU takes over when the Pinpoint drops out, and the Pinpoint heading is corrected when it comes back. If 3 corrections (`HEADING_REALIGN_MAX_WRITES`) don't bring it within 3° of the IMU, a Pinpoint within 15° is used as it is (`PINPOINT_ACCEPTED`); a bigger difference stays on the IMU with no more corrections.
 
 ## Tuning
 - **Panels > Configurables:** `LaunchTuning` (flywheel P/I/D/F, RPM, uptake speeds, launch timings). Changes take effect immediately; INIT telemetry warns when any value differs from its default.
@@ -1679,7 +1681,7 @@ Columns: `t_s`, `event`, `burst`, `ball` (shots so far in the burst), `state` (l
 | `NUDGE` | Intake pulse pushing a ball sitting at the beam onto the uptake |
 | `PRESTAGE` | A ball was already past the beam when launching started; reversed to the beam first |
 | `UNJAM` | Uptake stuck-ball recovery started (`try n`) |
-| `INTAKE_UNJAM` | Gentle intake reverse pulse for a ball not reaching the beam (`try n`) |
+| `INTAKE_UNJAM` | Intake reverse pulse for a ball not reaching the beam (`try n;power=…`; gentle first, stronger from try 2) |
 | `FLYWHEEL` | Operator: flywheel on/off (GP2 B, or GP2 A turning it on) |
 | `TRACKING` | Operator: turret tracking on/off (GP2 X) |
 | `LOTM` | Operator: launch on the move on/off (GP2 BACK) |
@@ -1695,6 +1697,9 @@ Appended by every OpMode (never cleared). Columns: `wall_time`, `opmode`, `t_s`,
 `pinpoint_deg`, `imu_deg`, `heading_deg`, `source`, `detail`. Events: `AUTO_START`,
 `AUTO_END` (with what was handed to TeleOp), `TELEOP_START`, `TELEOP_END`, `LAUNCH_HEADING`,
 `DRIVER_HEADING_RESET`, `PINPOINT_LOST`, `PINPOINT_RECOVERED`, `PINPOINT_REALIGN`,
+`PINPOINT_REALIGN_READBACK` (TeleOp: the heading read back after a correction, to check it
+landed), `PINPOINT_ACCEPTED` (corrections didn't take, Pinpoint used as it is),
+`PINPOINT_DISAGREE` (auto: Pinpoint and IMU differ, below the 45° correction threshold),
 `SOURCE_CHANGE`.
 
 ## Backups in this repo

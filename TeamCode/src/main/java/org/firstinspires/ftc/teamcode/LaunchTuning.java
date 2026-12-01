@@ -85,6 +85,10 @@ public final class LaunchTuning {
     /** Intake power during a jam-clear pulse (negative = reverse). */
     public static double INTAKE_UNJAM_POWER = Constants.INTAKE_UNJAM_POWER;
     public static double INTAKE_UNJAM_REVERSE_SEC = Constants.INTAKE_UNJAM_REVERSE_SEC;
+    /** Stronger pulse from the 2nd jam-clear pulse on the same ball. */
+    public static double INTAKE_UNJAM_STRONG_POWER = Constants.INTAKE_UNJAM_STRONG_POWER;
+    public static double INTAKE_UNJAM_STRONG_REVERSE_SEC =
+            Constants.INTAKE_UNJAM_STRONG_REVERSE_SEC;
     public static int MAX_INTAKE_UNJAMS_PER_BALL = Constants.MAX_INTAKE_UNJAMS_PER_BALL;
 
     // ---- Launch on the move (turret lead) ----
@@ -128,6 +132,8 @@ public final class LaunchTuning {
         m.put("INTAKE_JAM_TIMEOUT_SEC", INTAKE_JAM_TIMEOUT_SEC);
         m.put("INTAKE_UNJAM_POWER", INTAKE_UNJAM_POWER);
         m.put("INTAKE_UNJAM_REVERSE_SEC", INTAKE_UNJAM_REVERSE_SEC);
+        m.put("INTAKE_UNJAM_STRONG_POWER", INTAKE_UNJAM_STRONG_POWER);
+        m.put("INTAKE_UNJAM_STRONG_REVERSE_SEC", INTAKE_UNJAM_STRONG_REVERSE_SEC);
         m.put("MAX_INTAKE_UNJAMS_PER_BALL", (double) MAX_INTAKE_UNJAMS_PER_BALL);
         m.put("LOTM_ENABLED", LOTM_ENABLED ? 1.0 : 0.0);
         m.put("LOTM_BALL_SPEED_IPS", LOTM_BALL_SPEED_IPS);
@@ -170,6 +176,8 @@ public final class LaunchTuning {
         m.put("INTAKE_JAM_TIMEOUT_SEC", Constants.INTAKE_JAM_TIMEOUT_SEC);
         m.put("INTAKE_UNJAM_POWER", Constants.INTAKE_UNJAM_POWER);
         m.put("INTAKE_UNJAM_REVERSE_SEC", Constants.INTAKE_UNJAM_REVERSE_SEC);
+        m.put("INTAKE_UNJAM_STRONG_POWER", Constants.INTAKE_UNJAM_STRONG_POWER);
+        m.put("INTAKE_UNJAM_STRONG_REVERSE_SEC", Constants.INTAKE_UNJAM_STRONG_REVERSE_SEC);
         m.put("MAX_INTAKE_UNJAMS_PER_BALL", (double) Constants.MAX_INTAKE_UNJAMS_PER_BALL);
         m.put("LOTM_ENABLED", Constants.LOTM_ENABLED ? 1.0 : 0.0);
         m.put("LOTM_BALL_SPEED_IPS", Constants.LOTM_BALL_SPEED_IPS);
