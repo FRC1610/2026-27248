@@ -263,7 +263,14 @@ public final class Constants {
      * Park position choice during INIT (gamepad1 d-pad left/right). Disabled until a park-left
      * path exists: while false, the robot always parks RIGHT.
      */
-    public static final boolean AUTO_PARK_POSITION_SELECT_ENABLED = false;
+    public static final boolean AUTO_PARK_POSITION_SELECT_ENABLED = true;
+
+    public static final boolean AUTO_HIVE_CHECK_ENABLED = false;
+    public static final double AUTO_HIVE_CHECK_SEC = 3.0;
+    public static final double AUTO_OUTTAKE_SEC = 1.5;
+    public static final double AUTO_OUTTAKE_INTAKE_POWER = -1.0;
+    public static final double AUTO_OUTTAKE_UPTAKE_POWER = -1.0;
+
 
     // ---- Uptake beam sensor (indexBeam1) ----
     /**

@@ -761,13 +761,18 @@ public class FullAuto extends LinearOpMode {
      * are mirrored (pose()).
      */
     private void buildPoses(boolean red, AutoMode mode) {
+        double parkYPos = 22.6932; // default y position for parking
+        if (parkPosition == ParkPosition.LEFT)
+            parkYPos += 26; // add 26 inches when we're parking right
+        Pose parkZone = pose(132.0602, parkYPos, 90, red);
+
         // SECONDARY poses: auto-paths/Secondary-Path.pp.json (blue coordinates, mirrored for red).
         secondaryStart = pose(81.164, 9.1381, 90, red);
         secondaryStarttoPullForwardRotate = pose(81.5433, 22.849, 90, red);
         secondaryFlower2StagingStart = pose(81.5433, 22.849, 270, red);
         secondaryFlower2Staging = pose(94.5241, 22.7591, 270, red);
         secondaryFlower2toParkRightStart = pose(94.5241, 22.7591, 270, red);
-        secondaryFlower2toParkRight = pose(132.0602, 22.6932, 90, red);
+        secondaryFlower2toParkRight = parkZone;
 
         primaryStart = pose(83.2372, 132.6357, -90, red);
         // The follower starts here; the TeleOp handoff heading is relative to it.
@@ -785,7 +790,7 @@ public class FullAuto extends LinearOpMode {
         primaryFlower2StagingtoFlower2IntakeStart = pose(94.4163, 24.375, -90, red);
         primaryFlower2StagingtoFlower2Intake = pose(94.4523, 12.9919, -90, red);
         primaryFlower2IntaketoParkRightStart = pose(94.4523, 12.9919, -90, red);
-        primaryFlower2IntaketoParkRight = pose(132.924, 21.2809, 180, red);
+        primaryFlower2IntaketoParkRight = parkZone;
     }
 
     public Path primaryStarttoFlower1Staging() {
