@@ -1411,6 +1411,17 @@ For the FTC SDK itself (installing, deploying, release notes) see the
 [FTC docs](https://ftc-docs.firstinspires.org/) and the
 [FtcRobotController repo](https://github.com/FIRST-Tech-Challenge/FtcRobotController).
 
+## Robot web interfaces
+
+Connect the laptop to the robot's Wi-Fi first, except where a row says otherwise.
+
+| Interface | URL | Used for |
+| --- | --- | --- |
+| Panels | **http://192.168.43.1:8001** | Live telemetry, graphs, tunable values (Configurables), Limelight dashboard |
+| Pedro Pathing AutoTune | **http://192.168.43.1:10158** | Drivetrain, Pinpoint and Foresight tuning procedures and tests. Copy the results into `pedro/Constants.java` |
+| Limelight 3A | **http://limelight.local:5801** | Pipeline setup. Connect the Limelight to the laptop by USB (or use Limelight Hardware Manager). On the robot, view it through Panels |
+| Pedro visualizer | https://visualizer.pedropathing.com/ | Edit auto paths (`auto-paths/`). Needs internet, not the robot |
+
 ## Libraries
 
 | Library | Version | Used for |
@@ -1420,7 +1431,7 @@ For the FTC SDK itself (installing, deploying, release notes) see the
 | Pedro Ivy | 1.1.1 | Command scheduler for autonomous routines |
 | [Panels](https://panels.bylazar.com/) (`fullpanels`) | 1.0.20 | Live telemetry, graphs, tunable values |
 
-Panels runs on the robot at **http://192.168.43.1:8001** while connected to the robot's Wi-Fi.
+Robot web addresses are listed under [Robot web interfaces](#robot-web-interfaces).
 
 ## Building and deploying
 
