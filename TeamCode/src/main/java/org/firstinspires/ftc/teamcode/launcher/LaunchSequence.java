@@ -28,6 +28,13 @@ import org.firstinspires.ftc.teamcode.Constants;
  *       recent peak, whichever is higher (the peak decays at SHOT_PEAK_DECAY_RPM_PER_SEC), so a
  *       ball fed while the flywheel is overspeed still counts. Detection (re-)arms once the
  *       flywheel is back within SHOT_REARM_RPM of its setpoint, so spin-up does not count.
+ *       With SHOT_NEEDS_BALL_PAST_BEAM, a drop only counts while a ball has passed the beam and
+ *       not been launched yet (so encoder noise while holding speed is ignored).
+ *   <li><b>Intake preload:</b> while FEEDING a ball that has passed the beam, the intake runs at
+ *       PRELOAD_INTAKE_POWER so the next ball reaches the beam during the current ball's trip
+ *       to the flywheel; it stops when that ball reaches the beam ({@link #isIntakePreloading()}).
+ *       If the next ball still goes past the beam (two in the uptake), it becomes the pending
+ *       ball at the first one's shot and feeding continues.
  *   <li><b>Pre-stage:</b> if launch starts with a ball already past the beam (it coasted into
  *       the uptake while loading), the uptake first reverses it back to the beam
  *       (REVERSING, {@link #isPrestaging()}) so it gets a running start, then it is fed normally.
@@ -37,7 +44,10 @@ import org.firstinspires.ftc.teamcode.Constants;
  *       ball is seen at the beam again (at most STUCK_REVERSE_MAX_SEC), then pushes at
  *       STUCK_PUSH_POWER until the shot. If no shot within STUCK_PUSH_MAX_SEC it reverses and
  *       pushes again, up to MAX_UNJAMS_PER_BALL times, then stops ({@link State#STUCK}) until
- *       launch is released.
+ *       launch is released. If the reverse brings no ball back to the beam within
+ *       STUCK_REVERSE_MAX_SEC, the uptake is empty: the ball was launched without its shot being
+ *       seen, so it is counted ({@link #didAssumeShotThisLoop()}) and the next ball is loaded
+ *       (EMPTY_REVERSE_MEANS_LAUNCHED).
  *   <li><b>Intake jam (ball not reaching the beam):</b> while launching and LOADING with fewer
  *       than Constants.LAUNCH_BALL_CAPACITY shots this burst (so a ball should still be in the
  *       robot), if no ball reaches the beam within INTAKE_JAM_TIMEOUT_SEC the intake runs at
@@ -105,7 +115,19 @@ public class LaunchSequence {
     private double intakeReverseSec = 0;
     private int intakeUnjamsThisBall = 0;
     private int intakeUnjams = 0;
+    // Intake preload: the next ball is brought up to the beam while the current one is in the
+    // uptake (LaunchTuning.PRELOAD_INTAKE_POWER).
+    private boolean intakePreloading = false;
+    /** A second ball passed the beam while the first was still in the uptake. */
+    private boolean queuedBall = false;
+    private int preloads = 0;
+    private int twoInUptake = 0;
+    /** Balls counted as launched because a stuck-ball reverse found the uptake empty. */
+    private int assumedShots = 0;
     // One-loop events, for logging.
+    private boolean assumedShotThisLoop = false;
+    private boolean preloadAtBeamThisLoop = false;
+    private boolean secondBallPassedThisLoop = false;
     private boolean intakeUnjamThisLoop = false;
     private boolean prestageThisLoop = false;
     private boolean shotThisLoop = false;
@@ -134,10 +156,35 @@ public class LaunchSequence {
         ballPassedThisLoop = false;
         unjamThisLoop = false;
         intakeUnjamThisLoop = false;
+        preloadAtBeamThisLoop = false;
+        secondBallPassedThisLoop = false;
+        assumedShotThisLoop = false;
+        boolean wasPreloading = intakePreloading;
         State next = step(beamBlocked, launchActive, intakeForward, setpointRpm, actualRpm, dtSec);
         updateNudge(beamBlocked, dtSec);
         updateIntakeUnjam(beamBlocked, launchActive, dtSec);
+        updatePreload(beamBlocked, launchActive, wasPreloading);
         return next;
+    }
+
+    /**
+     * Intake preload: while FEEDING a ball that has already passed the beam, run the intake at
+     * PRELOAD_INTAKE_POWER so the next ball comes up to the beam during the current ball's trip
+     * to the flywheel (instead of only after the shot). It stops as soon as the next ball
+     * reaches the beam, so it waits there for the shot. 0 = off.
+     */
+    private void updatePreload(boolean beamBlocked, boolean launchActive, boolean wasPreloading) {
+        // Started PRELOAD_DELAY_SEC after the ball passed the beam (feedSec counts from then), so
+        // the next ball reaches the beam after the shot: while the uptake feeds, a ball reaching
+        // the beam is pulled straight in (2026-12-01: 23 times in 31 shots with no delay).
+        intakePreloading = launchActive && LaunchTuning.PRELOAD_INTAKE_POWER > 0
+                && state == State.FEEDING && ballPending && !queuedBall && !beamBlocked
+                && feedSec >= LaunchTuning.PRELOAD_DELAY_SEC;
+        if (intakePreloading && !wasPreloading) preloads++;
+        // The next ball reached the beam while the current one is still in the uptake.
+        if (wasPreloading && beamBlocked && ballPending && !queuedBall) {
+            preloadAtBeamThisLoop = true;
+        }
     }
 
     /**
@@ -202,6 +249,14 @@ public class LaunchSequence {
             ballPending = true;
             ballPassedThisLoop = true;
             feedSec = 0; // stuck timer now measures the trip from the beam to the flywheel
+        } else if (beamWasBlocked && !beamBlocked && ballPending && !queuedBall
+                && state == State.FEEDING && unjamsThisBall == 0 && !prestaging) {
+            // A second ball went past the beam while the first is still in the uptake (the
+            // preloaded ball got picked up by the uptake). It becomes the pending ball at the
+            // first one's shot. Not after a reverse: then it is the same ball passing again.
+            queuedBall = true;
+            secondBallPassedThisLoop = true;
+            twoInUptake++;
         }
         beamWasBlocked = beamBlocked;
 
@@ -215,13 +270,15 @@ public class LaunchSequence {
             peakRpm = Math.max(actualRpm,
                     peakRpm - Constants.SHOT_PEAK_DECAY_RPM_PER_SEC * dtSec);
             double drop = Math.max(setpointRpm, peakRpm) - actualRpm;
-            if (shotArmed && drop > LaunchTuning.SHOT_DROP_RPM) {
+            boolean ballInUptake = ballPending || !Constants.SHOT_NEEDS_BALL_PAST_BEAM;
+            if (shotArmed && ballInUptake && drop > LaunchTuning.SHOT_DROP_RPM) {
                 shotThisLoop = true;
                 shots++;
                 burstShots++;
                 shotArmed = false;
                 flywheelReady = false;
-                ballPending = false;
+                ballPending = queuedBall; // a second ball already in the uptake is next
+                queuedBall = false;
                 sinceShotSec = 0;
                 peakRpm = actualRpm;
             } else if (!shotArmed && underspeed < LaunchTuning.SHOT_REARM_RPM) {
@@ -247,7 +304,14 @@ public class LaunchSequence {
         if (shotThisLoop) {
             unjamsThisBall = 0;
             prestaging = false;
-            state = State.IDLE; // pick the next step below
+            if (ballPending) {
+                // The next ball is already moving through the uptake: keep feeding instead of
+                // stopping it there (a ball starting from rest inside the uptake tends to jam).
+                state = State.FEEDING;
+                feedSec = 0;
+            } else {
+                state = State.IDLE; // pick the next step below
+            }
         }
         boolean launchStarted = launchActive && !wasLaunchActive;
         wasLaunchActive = launchActive;
@@ -255,7 +319,10 @@ public class LaunchSequence {
 
         if (!launchActive) {
             // Releasing launch after giving up: start fresh next time.
-            if (state == State.STUCK) ballPending = false;
+            if (state == State.STUCK) {
+                ballPending = false;
+                queuedBall = false;
+            }
             unjamsThisBall = 0;
             prestaging = false;
             if (intakeForward && !beamBlocked && !ballPending) {
@@ -287,6 +354,21 @@ public class LaunchSequence {
                 prestaging = false;
                 if (beamBlocked) ballPending = false;
                 state = State.WAITING;
+            } else if (!beamBlocked && LaunchTuning.EMPTY_REVERSE_MEANS_LAUNCHED) {
+                // Reversed for STUCK_REVERSE_MAX_SEC and no ball came back to the beam: the uptake
+                // is empty, so the ball was launched without its shot being seen (e.g. two balls
+                // close together, 2026-12-01). Count it and load the next ball instead of
+                // pushing an empty uptake.
+                shots++;
+                burstShots++;
+                assumedShots++;
+                assumedShotThisLoop = true;
+                ballPending = queuedBall;
+                queuedBall = false;
+                unjamsThisBall = 0;
+                state = ballPending ? State.PUSHING : State.LOADING;
+                pushSec = 0;
+                return state;
             } else {
                 state = State.PUSHING; // stuck ball back at the beam (or reverse timed out)
                 pushSec = 0;
@@ -343,12 +425,47 @@ public class LaunchSequence {
     /** Forget the pending ball (e.g. everything was reversed back out). */
     public void clearPendingBall() {
         ballPending = false;
+        queuedBall = false;
+        intakePreloading = false;
         unjamsThisBall = 0;
         prestaging = false;
         intakeReversing = false;
         loadWaitSec = 0;
         intakeUnjamsThisBall = 0;
         if (state != State.IDLE && state != State.HOLDING) state = State.IDLE;
+    }
+
+    /** True while the intake should run at PRELOAD_INTAKE_POWER to bring up the next ball. */
+    public boolean isIntakePreloading() {
+        return intakePreloading;
+    }
+
+    /** The preloaded next ball reached the beam in the last {@link #update}. */
+    public boolean didPreloadReachBeamThisLoop() {
+        return preloadAtBeamThisLoop;
+    }
+
+    /** A second ball passed the beam while the first was in the uptake, in the last update. */
+    public boolean didSecondBallPassThisLoop() {
+        return secondBallPassedThisLoop;
+    }
+
+    /** A stuck-ball reverse found the uptake empty in the last update: counted as launched. */
+    public boolean didAssumeShotThisLoop() {
+        return assumedShotThisLoop;
+    }
+
+    public int getAssumedShots() {
+        return assumedShots;
+    }
+
+    /** Times the intake preload started, and times two balls were in the uptake at once. */
+    public int getPreloads() {
+        return preloads;
+    }
+
+    public int getTwoInUptake() {
+        return twoInUptake;
     }
 
     /** True while the intake should run at {@link #getIntakeUnjamPower()} to free a jammed ball. */

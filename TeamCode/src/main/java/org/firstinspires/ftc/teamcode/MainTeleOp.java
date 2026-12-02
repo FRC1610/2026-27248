@@ -463,11 +463,15 @@ public class MainTeleOp extends LinearOpMode {
                             robot.setUptakeRpm(uptakeTargetRpm);
                             uptakeCmd = uptakeForwardAllowed ? uptakeTargetRpm : 0;
                             // Intake off, except short pulses that push a ball still sitting in
-                            // the beam onto the uptake rollers.
+                            // the beam onto the uptake rollers, and the preload that brings the
+                            // next ball up to the beam once this one has passed it.
                             intakePower = launchSequence.isIntakeNudging()
-                                    ? LaunchTuning.NUDGE_INTAKE_POWER : 0;
+                                    ? LaunchTuning.NUDGE_INTAKE_POWER
+                                    : launchSequence.isIntakePreloading()
+                                    ? LaunchTuning.PRELOAD_INTAKE_POWER : 0;
                             uptakeStatus = !uptakeForwardAllowed ? "FEEDING (BLOCKED)"
                                     : launchSequence.isIntakeNudging() ? "FEEDING (NUDGE)"
+                                    : launchSequence.isIntakePreloading() ? "FEEDING (PRELOAD)"
                                     : "FEEDING";
                             break;
                         case SETTLING:

@@ -1572,7 +1572,9 @@ the routine that will run, the Limelight pipelines and the park timeout.
 ## TeleOp automations
 - **Launch sequence (hold A):**
   - stages a ball at the beam, waits for the flywheel to reach speed, and feeds;
-  - detects each shot by the flywheel RPM dip;
+  - detects each shot by the flywheel RPM dip (more than 100 RPM, `SHOT_DROP_RPM`), counted only while a ball has passed the beam and not been launched yet;
+  - if a stuck-ball reverse brings no ball back to the beam, the uptake is empty: the ball was launched without its shot being seen, so it is counted (`ASSUMED_SHOT`) and the next ball is loaded (`EMPTY_REVERSE_MEANS_LAUNCHED`);
+  - intake preload (`PRELOAD_INTAKE_POWER`, off): bringing the next ball to the beam while one is in the uptake was tried on 2026-12-01, but the uptake pulls it straight in and bursts stalled after 2 balls;
   - reverses and re-pushes a stuck ball (no shot 0.7 s after the ball passes the beam, `UPTAKE_STUCK_TIMEOUT_SEC`);
   - pulses the intake in reverse when the next ball doesn't reach the beam within 1 s: a gentle pulse first (−0.4 for 0.15 s), then stronger ones (−0.6 for 0.2 s, `INTAKE_UNJAM_STRONG_POWER`), up to 3 per ball;
   - the first shot after spin-up waits until the flywheel is within 50 RPM of the setpoint.
@@ -1584,6 +1586,9 @@ the routine that will run, the Limelight pipelines and the park timeout.
 ## Tuning
 - **Panels > Configurables:** `LaunchTuning` (flywheel P/I/D/F, RPM, uptake speeds, launch timings). Changes take effect immediately; INIT telemetry warns when any value differs from its default.
 - **Make changes permanent:** copy tuned values into the defaults in `LaunchTuning.java` / `Constants.java`.
+- **Flywheel step test (Launcher Tuning OpMode, gamepad1 X, no balls):** spins up 0 → 2500 RPM and holds 4 s, steps down 300 RPM for 2 s, back up for 3 s (like recovering from a shot), then coasts with power off for 5 s. X or A aborts. The uptake and intake stay off.
+  - Edit `kP` / `kI` / `kD` / `kF` under `LauncherTuning` in Panels between tests. As in Main 2026, the hub gets them scaled by 11.7 V / battery volts, so the values carry over. Step sizes and hold times are also in Panels (`STEP_*`).
+  - Summarise the log on a computer: `python tools/flywheel_step_report.py launcher_<time>.csv` gives spin-up and recovery times (to within 75 / 50 / 25 RPM), overshoot, steady error, and the coast-down (compare it before and after a flywheel mass change).
 - **Pedro Pathing:** constants are in `pedro/Constants.java`; tuning OpModes are in `pedro/`.
 
 ## Logs on the robot
@@ -1604,7 +1609,7 @@ robot-relative, counter-clockwise positive, 0 = forward.
 | `shots_fullauto_<time>.csv`, `launch_events_fullauto_<time>.csv` | Full Auto | Same format; events also cover the auto steps (aim columns are blank) |
 | `shots_auto_<time>.csv`, `launch_events_auto_<time>.csv` | Launch Four Auto | Same format |
 | `heading_log.csv` | All OpModes (appended) | Heading events: start/end, auto handoff, resets, Pinpoint dropouts |
-| `launcher_<time>.csv` | Launcher Tuning | One row per loop of the flywheel tuning OpMode |
+| `launcher_<time>.csv` | Launcher Tuning | One row per loop of the flywheel tuning OpMode; step-test rows have `test`, `phase` and `phase_s` |
 
 ### Reviewing a match
 
@@ -1696,6 +1701,9 @@ Columns: `t_s`, `event`, `burst`, `ball` (shots so far in the burst), `state` (l
 | `PRESTAGE` | A ball was already past the beam when launching started; reversed to the beam first |
 | `UNJAM` | Uptake stuck-ball recovery started (`try n`) |
 | `INTAKE_UNJAM` | Intake reverse pulse for a ball not reaching the beam (`try n;power=…`; gentle first, stronger from try 2) |
+| `PRELOAD_AT_BEAM` | The preloaded next ball reached the beam while a ball was in the uptake |
+| `TWO_IN_UPTAKE` | The next ball went past the beam before the previous shot (two balls in the uptake) |
+| `ASSUMED_SHOT` | A stuck-ball reverse found the uptake empty, so the ball was counted as launched |
 | `FLYWHEEL` | Operator: flywheel on/off (GP2 B, or GP2 A turning it on) |
 | `TRACKING` | Operator: turret tracking on/off (GP2 X) |
 | `LOTM` | Operator: launch on the move on/off (GP2 BACK) |

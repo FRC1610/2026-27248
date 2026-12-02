@@ -264,6 +264,20 @@ public class LaunchLog {
             event(nowSec, "UNJAM", st, "try " + seq.getUnjamsThisBall(), setpointRpm,
                     actualRpm, underspeed, uptakeRpm, intakePower, volts);
         }
+        if (seq.didAssumeShotThisLoop()) {
+            event(nowSec, "ASSUMED_SHOT", st, "stuck-ball reverse found the uptake empty: counted"
+                            + " as launched (#" + seq.getShots() + ")", setpointRpm, actualRpm,
+                    underspeed, uptakeRpm, intakePower, volts);
+        }
+        if (seq.didPreloadReachBeamThisLoop()) {
+            event(nowSec, "PRELOAD_AT_BEAM", st, "next ball at the beam while one is in the uptake",
+                    setpointRpm, actualRpm, underspeed, uptakeRpm, intakePower, volts);
+        }
+        if (seq.didSecondBallPassThisLoop()) {
+            event(nowSec, "TWO_IN_UPTAKE", st, "second ball passed the beam before the shot (#"
+                            + seq.getTwoInUptake() + ")", setpointRpm, actualRpm, underspeed,
+                    uptakeRpm, intakePower, volts);
+        }
         if (seq.didIntakeUnjamStartThisLoop()) {
             event(nowSec, "INTAKE_UNJAM", st, String.format(Locale.US, "try %d;power=%.2f",
                             seq.getIntakeUnjamsThisBall(), seq.getIntakeUnjamPower()),

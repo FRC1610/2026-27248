@@ -68,11 +68,23 @@ public final class Constants {
      * and no creep from ball 1 to 4. Contact sits ~+67 RPM over setpoint; aim was set with it.
      * Also tried: I 0 / F 22.5 never reached setpoint (~2400); I 0 / F 25 centred it but sd 26
      * and 0.32 s recovery; I 0.25 / F 25 ran ~+85 RPM fast with sd 25.
+     *
+     * 2026-12-01, heavier flywheel (mass added), Launcher Tuning step test at 2500 RPM, no balls
+     * (0 -> 2500, down 300, back up; ~12.9-13.1 V, voltage comp on):
+     *   P 45 / F 22.5: held +139 RPM fast after spin-up, +73 after the step back up.
+     *   F 20.0: +48 / +36.  F 19.0: +17 / +25, +-2 at 2200 (encoder steps are ~43 RPM).
+     *   P 60 (F 19.0): back within 50 RPM of 2500 in 0.45 s (P 45: 0.56 s), overshoot 29 RPM.
+     *   P 80: no faster (0.45 s) and overshoot 71 RPM: recovery from 2200 is already at full
+     *   motor power (~6.2 A there, the same as a full-power spin-up), so more P can't help.
+     * Spin-up 0 -> within 50 RPM takes ~1.7 s at full power. Coast from 2500 to half speed
+     * ~0.85 s (baseline for this mass). Not yet checked with balls: shot detection
+     * (SHOT_DROP_RPM), contact-speed spread, and the aim, which was set with contact ~+67 RPM
+     * over setpoint; with these gains it sits nearer the setpoint.
      */
-    public static final double FLYWHEEL_PIDF_P = 45.0;
+    public static final double FLYWHEEL_PIDF_P = 60.0;
     public static final double FLYWHEEL_PIDF_I = 0.5;
     public static final double FLYWHEEL_PIDF_D = 0.0;
-    public static final double FLYWHEEL_PIDF_F = 22.5;
+    public static final double FLYWHEEL_PIDF_F = 19.0;
 
     // ---- Flywheel battery-voltage compensation (FlywheelVoltageComp, RobotHardware) ----
     /**
@@ -124,9 +136,14 @@ public final class Constants {
     public static final boolean UPTAKE_STUCK_RECOVERY_ENABLED = true;
     /**
      * A shot is detected when the flywheel falls this far below max(setpoint, recent peak) (RPM).
-     * Logged dips are 230-400 RPM, so 200 still catches every shot.
+     * Old flywheel: dips were 230-400 RPM and 200 caught every shot. 2026-12-01, heavier
+     * flywheel: logged dips are 128-257 RPM (~43 RPM encoder steps, ~40 ms loops), so 200
+     * caught 2 of 8 shots and each missed one ran false stuck recovery with the next ball never
+     * loaded. Replaying that log, 100 caught 8 of 8 (0.21-0.31 s after the ball left the beam);
+     * see SHOT_NEEDS_BALL_PAST_BEAM for the noise this lets through. SHOT_REARM_RPM was lowered
+     * with it (150 -> 75) so a single dip can't count twice.
      */
-    public static final double SHOT_DROP_RPM = 200.0;
+    public static final double SHOT_DROP_RPM = 100.0;
     /**
      * Shot drops are measured from max(setpoint, recent peak RPM), not just the setpoint, so a
      * shot taken while the flywheel is overspeed is still detected. The peak decays at this rate
@@ -141,7 +158,14 @@ public final class Constants {
      * be below SHOT_DROP_RPM, and the feed can't start before re-arming, so this also caps
      * LAUNCH_READY_TOLERANCE_RPM.
      */
-    public static final double SHOT_REARM_RPM = 150.0;
+    public static final double SHOT_REARM_RPM = 75.0;
+    /**
+     * A shot only counts while a ball has passed indexBeam1 and not been launched yet (it is in
+     * the uptake). With SHOT_DROP_RPM at 100 the encoder's ~43 RPM steps can look like a shot
+     * while holding speed (2 in 17 s of no-ball holds, 2026-12-01); with no ball in the uptake
+     * those are ignored. false = any drop counts (as before 2026-12-01).
+     */
+    public static final boolean SHOT_NEEDS_BALL_PAST_BEAM = true;
     /**
      * The next ball is fed once the flywheel is back within this far below its setpoint (RPM)
      * after a shot. 150 (2026-11-27, "feed early"): the ball takes ~0.45 s from feed start to
@@ -160,6 +184,27 @@ public final class Constants {
     public static final double LAUNCH_FIRST_READY_TOLERANCE_RPM = 50.0;
     /** Intake power while the launch sequence loads the next ball. */
     public static final double LAUNCH_INTAKE_POWER = 1.0;
+    /**
+     * Intake preload (Main 2026): intake power while a fed ball is between the beam and the
+     * flywheel, so the next ball comes up to the beam during that ~0.22 s trip instead of only
+     * after the shot. It stops when the next ball reaches the beam. 0 = off.
+     * 2026-12-01 at 1.0: while the uptake feeds, a ball reaching the beam is pulled straight in
+     * (TWO_IN_UPTAKE 23 times in 31 shots). The two dips merge, the second shot isn't seen, and
+     * bursts stalled after 2 balls. The next ball takes 0.12-0.49 s to reach the beam and the shot
+     * comes 0.17-0.45 s after the beam clears, so no PRELOAD_DELAY_SEC both keeps it from
+     * arriving early and beats normal loading (~0.28 s after the shot). Off.
+     */
+    public static final double LAUNCH_PRELOAD_INTAKE_POWER = 0.0;
+    /** Preload starts this long (s) after the fed ball passes the beam (if the power is > 0). */
+    public static final double LAUNCH_PRELOAD_DELAY_SEC = 0.15;
+    /**
+     * Stuck-ball recovery: if reversing the uptake for UPTAKE_STUCK_REVERSE_MAX_SEC brings no
+     * ball back to the beam, the uptake is empty: the ball was launched but its shot wasn't seen.
+     * It is counted (ASSUMED_SHOT) and the next ball is loaded, instead of pushing an empty uptake
+     * up to UPTAKE_MAX_UNJAMS_PER_BALL times with the intake off (2026-12-01: bursts stopped
+     * after 2 balls this way). A real stuck ball comes back to the beam in ~0.3 s.
+     */
+    public static final boolean UPTAKE_EMPTY_REVERSE_MEANS_LAUNCHED = true;
     /**
      * Pre-stage: when launch starts with a ball already past the beam (coasted into the uptake
      * while loading), first reverse it back to the beam (UPTAKE_UNJAM_POWER, at most

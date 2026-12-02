@@ -43,6 +43,12 @@ public final class LaunchTuning {
     public static double UPTAKE_LOAD_PERCENT = Constants.UPTAKE_LOAD_SPEED_PERCENT;
     /** Intake power while the launch sequence loads the next ball. */
     public static double LAUNCH_INTAKE_POWER = Constants.LAUNCH_INTAKE_POWER;
+    /** Intake power bringing the next ball to the beam while a ball is in the uptake; 0 = off. */
+    public static double PRELOAD_INTAKE_POWER = Constants.LAUNCH_PRELOAD_INTAKE_POWER;
+    public static double PRELOAD_DELAY_SEC = Constants.LAUNCH_PRELOAD_DELAY_SEC;
+    /** A stuck-ball reverse that finds no ball counts the ball as launched. */
+    public static boolean EMPTY_REVERSE_MEANS_LAUNCHED =
+            Constants.UPTAKE_EMPTY_REVERSE_MEANS_LAUNCHED;
 
     // ---- Shot detection and feed timing ----
     /** Shot = flywheel more than this below its setpoint (RPM). */
@@ -112,6 +118,9 @@ public final class LaunchTuning {
         m.put("UPTAKE_FEED_PERCENT", UPTAKE_FEED_PERCENT);
         m.put("UPTAKE_LOAD_PERCENT", UPTAKE_LOAD_PERCENT);
         m.put("LAUNCH_INTAKE_POWER", LAUNCH_INTAKE_POWER);
+        m.put("PRELOAD_INTAKE_POWER", PRELOAD_INTAKE_POWER);
+        m.put("PRELOAD_DELAY_SEC", PRELOAD_DELAY_SEC);
+        m.put("EMPTY_REVERSE_MEANS_LAUNCHED", EMPTY_REVERSE_MEANS_LAUNCHED ? 1.0 : 0.0);
         m.put("SHOT_DROP_RPM", SHOT_DROP_RPM);
         m.put("SHOT_REARM_RPM", SHOT_REARM_RPM);
         m.put("LAUNCH_READY_TOLERANCE_RPM", LAUNCH_READY_TOLERANCE_RPM);
@@ -156,6 +165,10 @@ public final class LaunchTuning {
         m.put("UPTAKE_FEED_PERCENT", Constants.UPTAKE_DEFAULT_SPEED_PERCENT);
         m.put("UPTAKE_LOAD_PERCENT", Constants.UPTAKE_LOAD_SPEED_PERCENT);
         m.put("LAUNCH_INTAKE_POWER", Constants.LAUNCH_INTAKE_POWER);
+        m.put("PRELOAD_INTAKE_POWER", Constants.LAUNCH_PRELOAD_INTAKE_POWER);
+        m.put("PRELOAD_DELAY_SEC", Constants.LAUNCH_PRELOAD_DELAY_SEC);
+        m.put("EMPTY_REVERSE_MEANS_LAUNCHED",
+                Constants.UPTAKE_EMPTY_REVERSE_MEANS_LAUNCHED ? 1.0 : 0.0);
         m.put("SHOT_DROP_RPM", Constants.SHOT_DROP_RPM);
         m.put("SHOT_REARM_RPM", Constants.SHOT_REARM_RPM);
         m.put("LAUNCH_READY_TOLERANCE_RPM", Constants.LAUNCH_READY_TOLERANCE_RPM);
