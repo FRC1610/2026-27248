@@ -423,6 +423,17 @@ public final class Constants {
      */
     public static final double FLOWER_INTAKE_FOLLOW_TIMEOUT_MS = 2000.0;
 
+    // ---- Full Auto: park paths (FullAuto.followToPark) ----
+    /**
+     * Park path safety net: the follow is ended after this long (ms) even if Pedro hasn't
+     * finished (e.g. a partner robot is in the way), and the robot holds where it is. For the
+     * park paths from flower 2 and from SECONDARY's pull-forward spot (~40-55 in). 2026-11-30:
+     * the failsafe drove from flower 2 to the right park in under 4 s, turning 180 deg on the way.
+     */
+    public static final double AUTO_PARK_FOLLOW_TIMEOUT_MS = 5000.0;
+    /** The same for the hive-check park, from the PRIMARY start (~115 in). */
+    public static final double AUTO_PARK_FROM_START_FOLLOW_TIMEOUT_MS = 8000.0;
+
     // ---- Pinpoint I2C ----
     /**
      * true = run the Pinpoint's I2C bus at STANDARD_100K instead of the driver's FAST_400K. At

@@ -310,8 +310,8 @@ public class FullAuto extends LinearOpMode {
                 waitForArrival(secondaryStarttoPullForwardRotate, 1.5, 2.0),
                 waitBeforePark(),
                 instant(() -> routineAtPath7 = true),
-                follow(follower, secondaryPullForwardtoPark()),
-                waitForArrival(secondaryPullForwardtoPark, 1.5, 2.0)
+                followToPark(secondaryPullForwardtoPark(), secondaryPullForwardtoPark,
+                        "pull forward to park", Constants.AUTO_PARK_FOLLOW_TIMEOUT_MS)
         );
     }
 
@@ -366,10 +366,10 @@ public class FullAuto extends LinearOpMode {
                 waitBeforePark(),
                 instant(() -> routineAtPath7 = true),
                 parallel(
-                        follow(follower, secondaryFlower2toParkRight()),
+                        followToPark(secondaryFlower2toParkRight(), secondaryFlower2toParkRight,
+                                "flower 2 to park", Constants.AUTO_PARK_FOLLOW_TIMEOUT_MS),
                         sequential(waitMs(AUTO_PARK_WEDGE_UP_DELAY_MS), wedge(true))
-                ),
-                waitForArrival(secondaryFlower2toParkRight, 1.5, 2.0)
+                )
         );
     }
 
@@ -465,11 +465,12 @@ public class FullAuto extends LinearOpMode {
                 instant(() -> intakeOn = false),
                 instant(() -> routineAtPath7 = true),
                 parallel(
-                        follow(follower, primaryFlower2IntaketoParkRight()),
+                        followToPark(primaryFlower2IntaketoParkRight(),
+                                primaryFlower2IntaketoParkRight, "flower 2 to park",
+                                Constants.AUTO_PARK_FOLLOW_TIMEOUT_MS),
                         sequential(waitMs(AUTO_PARK_WEDGE_UP_DELAY_MS), wedge(true))
                 ),
-                instant(() -> turretHoldPosition = Constants.TURRET_HOLD_POSITION),
-                waitForArrival(primaryFlower2IntaketoParkRight, 1.5, 2.0)
+                instant(() -> turretHoldPosition = Constants.TURRET_HOLD_POSITION)
 
 
 //                waitMs(INTAKE_DWELL_MS),
@@ -564,8 +565,8 @@ public class FullAuto extends LinearOpMode {
 
                 // park (left or right, chosen in INIT)
                 instant(() -> routineAtPath7 = true),
-                follow(follower, primaryStarttoPark()),
-                waitForArrival(primaryStarttoPark, 1.5, 2.0)
+                followToPark(primaryStarttoPark(), primaryStarttoPark, "start to park",
+                        Constants.AUTO_PARK_FROM_START_FOLLOW_TIMEOUT_MS)
         );
     }
 
@@ -631,6 +632,35 @@ public class FullAuto extends LinearOpMode {
                             flywheelSetpointRpm, robot.getFlywheelRpm());
                     follower.hold(here);
                 })
+        );
+    }
+
+    /**
+     * Drive a park path without pushing forever (e.g. against a partner robot): the follow is
+     * cut off after timeoutMs, and the robot then holds where it is. Otherwise it waits up to
+     * 2 s to settle within 1.5 in of the end, as before. Logged as PARK_PATH_END (timed_out,
+     * distance to the end pose, x/y).
+     */
+    private Command followToPark(Path path, Pose end, String name, double timeoutMs) {
+        final double[] startSec = new double[1];
+        final boolean[] timedOut = new boolean[1];
+        return sequential(
+                instant(() -> startSec[0] = autoTimer.seconds()),
+                race(follow(follower, path), waitMs(timeoutMs)),
+                instant(() -> {
+                    timedOut[0] = follower.following();
+                    Pose here = follower.pose();
+                    double nowSec = autoTimer.seconds();
+                    launchLog.note(nowSec, "PARK_PATH_END", String.format(Locale.US,
+                                    "%s;timed_out=%b;elapsed_s=%.2f;to_end_in=%.1f;x=%.1f;y=%.1f",
+                                    name, timedOut[0], nowSec - startSec[0],
+                                    Math.hypot(here.x() - end.x(), here.y() - end.y()),
+                                    here.x(), here.y()),
+                            flywheelSetpointRpm, robot.getFlywheelRpm());
+                    if (timedOut[0]) follower.hold(here);
+                }),
+                waitUntilOrTimeout(() -> timedOut[0] || Math.hypot(
+                        follower.pose().x() - end.x(), follower.pose().y() - end.y()) < 1.5, 2.0)
         );
     }
 
