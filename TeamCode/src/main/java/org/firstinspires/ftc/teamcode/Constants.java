@@ -278,10 +278,25 @@ public final class Constants {
     public static final double AUTO_PARK_TIMEOUT_MIN_SEC = 5.0;
     public static final double AUTO_PARK_TIMEOUT_MAX_SEC = 29.0;
     /**
-     * Park position choice during INIT (gamepad1 d-pad left/right). LEFT parks 26 in from the
-     * RIGHT spot (see FullAuto.buildPoses). While false, the robot always parks RIGHT.
+     * Park position choice during INIT (gamepad1 d-pad left/right): RIGHT (132, 20) or LEFT
+     * (132, 51), blue coordinates (see FullAuto.buildPoses). While false, the robot always parks
+     * RIGHT.
      */
     public static final boolean AUTO_PARK_POSITION_SELECT_ENABLED = true;
+    /**
+     * SECONDARY, for working around alliance partners (set during INIT on gamepad2):
+     * wait before park (d-pad up/down, AUTO_PARK_WAIT_STEP_SEC steps, 0..AUTO_PARK_WAIT_MAX_SEC):
+     * the robot holds where it is this long before starting its park path. The park timeout
+     * still applies and cuts the wait short.
+     */
+    public static final double AUTO_PARK_WAIT_DEFAULT_SEC = 0.0;
+    public static final double AUTO_PARK_WAIT_STEP_SEC = 1.0;
+    public static final double AUTO_PARK_WAIT_MAX_SEC = 25.0;
+    /**
+     * SECONDARY skip flower (gamepad2 Y toggles during INIT): after launching the preloads, drive
+     * pull forward -> flower 2 staging -> park, without collecting flower 2 or a second launch.
+     */
+    public static final boolean AUTO_SKIP_FLOWER_DEFAULT = false;
 
     /**
      * FullAuto PRIMARY hive check at flower 1 staging, after collecting: the robot holds still

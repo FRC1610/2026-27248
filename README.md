@@ -1547,12 +1547,16 @@ the routine that will run, the Limelight pipelines and the park timeout.
 
 | Switches | Routine |
 | --- | --- |
-| Blue Scoring, Red Audience | **PRIMARY** — launch preloads, collect flower 1, launch, collect flower 2, launch, park |
-| Blue Audience, Red Scoring | **SECONDARY** — wait for a Limelight target (flywheel off), launch preloads, drive to park |
+| Blue Scoring, Red Audience | **PRIMARY** — launch preloads, collect flower 1, launch, collect flower 2, launch, park (the wedge goes up only once the robot is moving away on the park path) |
+| Blue Audience, Red Scoring | **SECONDARY** — wait for a Limelight target (flywheel off), launch preloads; pull forward, wedge down, turret to reverse; collect flower 2 with the turret tracking the same goal; launch; park (the wedge goes up only once the robot is moving away on the park path) |
 
 **INIT controls (gamepad 1):**
 - D-pad up / down: park timeout ± 1 s (default 26 s, range 5–29 s).
-- D-pad left / right: park position (`AUTO_PARK_POSITION_SELECT_ENABLED`). Left parks 26 in from the right spot. The default is right.
+- D-pad left / right: park position (`AUTO_PARK_POSITION_SELECT_ENABLED`). Right parks at (132, 20), left at (132, 51) (blue coordinates). The default is right.
+
+**INIT controls for SECONDARY (gamepad 2), to work around alliance partners:**
+- D-pad up / down: wait before park ± 1 s (default 0 s, up to 25 s). The robot holds where it is before starting its park path; the park timeout still ends the wait.
+- Y: skip flower 2 (default Not Skipped). Skipped: launch the preloads, pull forward and wait there (not in front of the flower), then straight to park with no turn.
 
 ### Automations
 - **Park timeout:** when it runs out, the auto stops whatever it's doing and drives straight to the park pose, unless it is already on its park path.
@@ -1703,7 +1707,7 @@ Columns: `t_s`, `event`, `burst`, `ball` (shots so far in the burst), `state` (l
 | `EMERGENCY` | Operator: emergency FWD (GP2 RB), REV (GP2 LB) or off |
 | `SPEED` | Driver: full/slow drive speed (GP1 left stick button) |
 | `HEADING_RESET` | Driver: heading reset (GP1 START), with the heading before |
-| Auto only | `AUTO_MODE`, `LAUNCH_START`, `SWING_DONE`, `TURRET`, `AIMED`, `WAIT_NEXT_BALL`, `NEXT_BALL`, `LAUNCH_END`, `LAUNCH_ABORT`, `LAUNCH_RETRY`, `POSSESSION_GUARD`, `CONFIRM_EMPTY`, `COLLECT_SKIPPED`, `FLOWER_INTAKE_END`, `SECONDARY_WAIT_TARGET`, `SECONDARY_TARGET_SEEN`, `HIVE_CHECK_START`, `HIVE_CHECK_END`, `FAILSAFE` |
+| Auto only | `AUTO_MODE`, `LAUNCH_START`, `SWING_DONE`, `TURRET`, `AIMED`, `WAIT_NEXT_BALL`, `NEXT_BALL`, `LAUNCH_END`, `LAUNCH_ABORT`, `LAUNCH_RETRY`, `POSSESSION_GUARD`, `CONFIRM_EMPTY`, `COLLECT_SKIPPED`, `FLOWER_INTAKE_END`, `SECONDARY_WAIT_TARGET`, `SECONDARY_TARGET_SEEN`, `TRACKING_START`, `PARK_WAIT`, `HIVE_CHECK_START`, `HIVE_CHECK_END`, `FAILSAFE` |
 
 ### `heading_log.csv`
 

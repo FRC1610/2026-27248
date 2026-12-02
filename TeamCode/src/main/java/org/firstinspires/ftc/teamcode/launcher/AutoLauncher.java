@@ -72,6 +72,8 @@ public class AutoLauncher {
     private LaunchSequence sequence;
     private TurretTracker tracker;
     private TurretDirection direction = TurretDirection.FORWARD;
+    /** Turret servo position the launch starts from (the direction's, unless given). */
+    private double startPosition = TurretDirection.FORWARD.servoPosition();
     /** Limelight pipeline for this launch; -1 = the alliance's all-tags pipeline. */
     private int pipeline = -1;
     private Result result = Result.NOT_STARTED;
@@ -129,19 +131,32 @@ public class AutoLauncher {
      */
     public void start(int maxShots, double flywheelRpm, double timeoutSec,
                       TurretDirection direction, int pipeline) {
+        start(maxShots, flywheelRpm, timeoutSec, direction, pipeline, Double.NaN);
+    }
+
+    /**
+     * Starts a launch with the turret starting at a given servo position instead of the
+     * direction's (e.g. where tracking already has it aimed, so there is no swing back). The
+     * direction is still where the turret returns if the Limelight stops sending. NaN = the
+     * direction's position.
+     */
+    public void start(int maxShots, double flywheelRpm, double timeoutSec,
+                      TurretDirection direction, int pipeline, double turretStartPosition) {
         this.pipeline = pipeline;
         selectPipeline(); // switch now, so the Limelight is ready by the end of the swing
         this.maxShots = maxShots;
         this.flywheelRpm = flywheelRpm;
         this.timeoutSec = timeoutSec;
         this.direction = direction == null ? TurretDirection.FORWARD : direction;
-        double startPosition = this.direction.servoPosition();
+        double startPosition = Double.isFinite(turretStartPosition) ? turretStartPosition
+                : this.direction.servoPosition();
+        this.startPosition = startPosition;
         // Time for the servo to get there from its last commanded position, before vision is used.
         double swingDeg = Math.abs(TurretTracker.positionToAngle(startPosition)
                 - TurretTracker.positionToAngle(robot.getTurretPosition()));
         swingSec = Double.isFinite(swingDeg)
                 ? swingDeg / Constants.TURRET_SWING_SPEED_DEG_PER_SEC : 0;
-        tracker = new TurretTracker(startPosition, startPosition);
+        tracker = new TurretTracker(startPosition, this.direction.servoPosition());
         robot.setTurretPosition(startPosition);
         sequence = new LaunchSequence(robot.isBallAtUptake());
         elapsedSec = 0;
@@ -194,7 +209,7 @@ public class AutoLauncher {
         // ---- Turret: swing to the start direction, then track ----
         boolean swingDone = elapsedSec >= swingSec;
         if (!swingDone) {
-            robot.setTurretPosition(direction.servoPosition());
+            robot.setTurretPosition(startPosition);
         } else {
             selectPipeline();
             robot.refreshLimelightResult();
