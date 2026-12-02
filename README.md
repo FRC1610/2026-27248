@@ -1552,7 +1552,7 @@ the routine that will run, the Limelight pipelines and the park timeout.
 
 **INIT controls (gamepad 1):**
 - D-pad up / down: park timeout ± 1 s (default 26 s, range 5–29 s).
-- D-pad left / right: park position (`AUTO_PARK_POSITION_SELECT_ENABLED`). Right parks at (132, 20), left at (132, 51) (blue coordinates). The default is right.
+- D-pad left / right: park position (`AUTO_PARK_POSITION_SELECT_ENABLED`). Right parks at (132, 20), left at (132, 51) (blue coordinates), facing the way the robot started the match. The default is right.
 
 **INIT controls for SECONDARY (gamepad 2), to work around alliance partners:**
 - D-pad up / down: wait before park ± 1 s (default 0 s, up to 25 s). The robot holds where it is before starting its park path; the park timeout still ends the wait.

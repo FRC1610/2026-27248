@@ -1098,9 +1098,11 @@ public class FullAuto extends LinearOpMode {
      * are mirrored (pose()).
      */
     private void buildPoses(boolean red, AutoMode mode) {
-        // Park spots (blue coordinates, 2026-12-02): RIGHT (132, 20), LEFT (132, 51).
+        // Park spots (blue coordinates, 2026-12-02): RIGHT (132, 20), LEFT (132, 51). The robot
+        // parks facing the way it started the match: SECONDARY starts at 90 deg, PRIMARY at -90.
         double parkYPos = parkPosition == ParkPosition.LEFT ? 51 : 20;
         Pose parkZone = pose(132, parkYPos, 90, red);
+        Pose primaryParkZone = pose(132, parkYPos, -90, red);
 
         // SECONDARY poses (2026-12-02, blue coordinates, mirrored for red). The park end is
         // parkZone, so the INIT left/right choice still applies.
@@ -1116,30 +1118,32 @@ public class FullAuto extends LinearOpMode {
         secondaryPullForwardtoParkStart = secondaryStarttoPullForwardRotate;
         secondaryPullForwardtoPark = parkZone;
 
-        primaryStart = pose(83.2372, 132.6357, -90, red);
+        // PRIMARY poses: auto-paths/Primary-Auto-Path.pp.json (2026-12-02, blue coordinates,
+        // mirrored for red). The park end is primaryParkZone (start heading, no turn to park).
+        primaryStart = pose(83.2372, 132.5093, -90, red);
         // The follower starts here; the TeleOp handoff heading is relative to it.
         start = mode == AutoMode.SECONDARY ? secondaryStart : primaryStart;
-        primaryStarttoFlower1Staging = pose(117.8534, 94.2833, 0, red);
-        primaryFlower1StagingtoFlower1IntakeStart = pose(117.8534, 94.2833, 0, red);
-        primaryFlower1StagingtoFlower1Intake = pose(127.67, 94.3124, 0, red);
-        primaryFlower1IntaketoFlower1StagingStart = pose(127.67, 94.3124, 0, red);
-        primaryFlower1IntaketoFlower1Staging = pose(118.1094, 94.3457, 0, red);
-        primaryFlower1StagingtoFlower2Start = pose(118.1094, 94.3457, 0, red);
-        primaryFlower1StagingtoFlower2 = pose(94.4, 13.68, -90, red);
+        primaryStarttoFlower1Staging = pose(118, 94, 0, red);
+        primaryFlower1StagingtoFlower1IntakeStart = pose(118, 94, 0, red);
+        primaryFlower1StagingtoFlower1Intake = pose(127.5, 94, 0, red);
+        primaryFlower1IntaketoFlower1StagingStart = pose(127.5, 94, 0, red);
+        primaryFlower1IntaketoFlower1Staging = pose(118, 94, 0, red);
+        primaryFlower1StagingtoFlower2Start = pose(118, 94, 0, red);
+        primaryFlower1StagingtoFlower2 = pose(94.5, 13, -90, red);
         primaryFlower1StagingtoFlower2Control1 = pose(124.352, 72.3508, 0, red);
-        primaryFlower2toFlower2StagingStart = pose(94.4, 13.68, -90, red);
-        primaryFlower2toFlower2Staging = pose(94.4163, 24.375, -90, red);
-        primaryFlower2StagingtoFlower2IntakeStart = pose(94.4163, 24.375, -90, red);
-        primaryFlower2StagingtoFlower2Intake = pose(94.4523, 12.9919, -90, red);
-        primaryFlower2IntaketoParkRightStart = pose(94.4523, 12.9919, -90, red);
-        primaryFlower2IntaketoParkRight = parkZone;
+        primaryFlower2toFlower2StagingStart = pose(94.5, 13, -90, red);
+        primaryFlower2toFlower2Staging = pose(94.5, 24, -90, red);
+        primaryFlower2StagingtoFlower2IntakeStart = pose(94.5, 24, -90, red);
+        primaryFlower2StagingtoFlower2Intake = pose(94.5, 13, -90, red);
+        primaryFlower2IntaketoParkRightStart = pose(94.5, 13, -90, red);
+        primaryFlower2IntaketoParkRight = primaryParkZone;
 
         // Hive check, not tipped (not in the .pp.json files yet): straight lines from flower 1
         // staging back to the start, and from the start to the park pose.
         primaryFlower1StagingtoStartStart = primaryFlower1IntaketoFlower1Staging;
         primaryFlower1StagingtoStart = primaryStart;
         primaryStarttoParkStart = primaryStart;
-        primaryStarttoPark = parkZone;
+        primaryStarttoPark = primaryParkZone;
     }
 
     public Path primaryStarttoFlower1Staging() {
