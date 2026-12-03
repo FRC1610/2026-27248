@@ -1,6 +1,6 @@
 {
   "version": "2.0.0",
-  "timestamp": "2026-12-02T21:19:14.783Z",
+  "timestamp": "2026-12-03T01:11:49.145Z",
   "startPoint": {
     "x": 83.23715958505308,
     "y": 132.50928308840477,
@@ -21,7 +21,7 @@
       "kind": "atomic",
       "endPoint": {
         "x": 118,
-        "y": 94
+        "y": 94.75
       },
       "controlPoints": [],
       "heading": {
@@ -58,7 +58,7 @@
       "kind": "atomic",
       "endPoint": {
         "x": 127.5,
-        "y": 94
+        "y": 94.75
       },
       "controlPoints": [],
       "heading": {
@@ -95,7 +95,7 @@
       "kind": "atomic",
       "endPoint": {
         "x": 118,
-        "y": 94
+        "y": 94.75
       },
       "controlPoints": [],
       "heading": {
