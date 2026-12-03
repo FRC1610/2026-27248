@@ -1153,12 +1153,12 @@ public class FullAuto extends LinearOpMode {
         primaryStart = pose(83.2372, 132.5093, -90, red);
         // The follower starts here; the TeleOp handoff heading is relative to it.
         start = mode == AutoMode.SECONDARY ? secondaryStart : primaryStart;
-        primaryStarttoFlower1Staging = pose(118, 94, 0, red);
-        primaryFlower1StagingtoFlower1IntakeStart = pose(118, 94, 0, red);
-        primaryFlower1StagingtoFlower1Intake = pose(127.5, 94, 0, red);
-        primaryFlower1IntaketoFlower1StagingStart = pose(127.5, 94, 0, red);
-        primaryFlower1IntaketoFlower1Staging = pose(118, 94, 0, red);
-        primaryFlower1StagingtoFlower2Start = pose(118, 94, 0, red);
+        primaryStarttoFlower1Staging = pose(118, 94.75, 0, red);
+        primaryFlower1StagingtoFlower1IntakeStart = pose(118, 94.75, 0, red);
+        primaryFlower1StagingtoFlower1Intake = pose(127.5, 94.75, 0, red);
+        primaryFlower1IntaketoFlower1StagingStart = pose(127.5, 94.75, 0, red);
+        primaryFlower1IntaketoFlower1Staging = pose(118, 94.75, 0, red);
+        primaryFlower1StagingtoFlower2Start = pose(118, 94.75, 0, red);
         primaryFlower1StagingtoFlower2 = pose(94.5, 13, -90, red);
         primaryFlower1StagingtoFlower2Control1 = pose(124.352, 72.3508, 0, red);
         primaryFlower2toFlower2StagingStart = pose(94.5, 13, -90, red);
