@@ -1411,6 +1411,17 @@ For the FTC SDK itself (installing, deploying, release notes) see the
 [FTC docs](https://ftc-docs.firstinspires.org/) and the
 [FtcRobotController repo](https://github.com/FIRST-Tech-Challenge/FtcRobotController).
 
+## Robot web interfaces
+
+Connect the laptop to the robot's Wi-Fi first, except where a row says otherwise.
+
+| Interface | URL | Used for |
+| --- | --- | --- |
+| Panels | **http://192.168.43.1:8001** | Live telemetry, graphs, tunable values (Configurables), Limelight dashboard |
+| Pedro Pathing AutoTune | **http://192.168.43.1:10158** | Drivetrain, Pinpoint and Foresight tuning procedures and tests. Copy the results into `pedro/Constants.java` |
+| Limelight 3A | **http://limelight.local:5801** | Pipeline setup. Connect the Limelight to the laptop by USB (or use Limelight Hardware Manager). On the robot, view it through Panels |
+| Pedro visualizer | https://visualizer.pedropathing.com/ | Edit auto paths (`auto-paths/`). Needs internet, not the robot |
+
 ## Libraries
 
 | Library | Version | Used for |
@@ -1420,7 +1431,7 @@ For the FTC SDK itself (installing, deploying, release notes) see the
 | Pedro Ivy | 1.1.1 | Command scheduler for autonomous routines |
 | [Panels](https://panels.bylazar.com/) (`fullpanels`) | 1.0.20 | Live telemetry, graphs, tunable values |
 
-Panels runs on the robot at **http://192.168.43.1:8001** while connected to the robot's Wi-Fi.
+Robot web addresses are listed under [Robot web interfaces](#robot-web-interfaces).
 
 ## Building and deploying
 
@@ -1436,20 +1447,23 @@ Deploy from Android Studio (Run ▶ with the Control Hub connected over USB or W
 | File / folder | What it is |
 | --- | --- |
 | `Constants.java` | All robot constants: speeds, RPMs, servo presets, pipelines, auto timing |
-| `LaunchTuning.java` | Flywheel PIDF, RPM and launch-sequence timings, editable live in Panels > Configurables |
 | `RobotHardware.java` | Hardware map, drive, mechanisms, Pinpoint, IMU, Limelight, switches |
-| `LaunchSequence.java` | Load / feed / shot-detect / unjam state machine shared by TeleOp and auto |
-| `AutoLauncher.java` | Autonomous launch: turret swing, aim, LaunchSequence, empty confirmation |
-| `TurretTracker.java`, `TurretDirection.java` | Limelight + heading turret aiming; FORWARD / REVERSE presets |
-| `FlywheelVoltageComp.java` | Scales flywheel PIDF by battery voltage |
-| `HeadingFusion.java`, `HeadingMonitor.java`, `HeadingLog.java` | Pinpoint heading with IMU backup, dropout logging |
-| `AutoHandoff.java` | Passes heading, turret and wedge state from auto to TeleOp |
-| `LaunchLog.java` | Per-step and per-shot CSV logs |
-| `RobotLights.java`, `Prism/` | goBILDA Prism LED status lights |
-| `teleop/MainTeleOp.java` | **Main 2026** — competition TeleOp |
+| `MainTeleOp.java` | **Main 2026** — competition TeleOp |
+| `HeadingFusion.java` | Pinpoint heading with IMU backup |
+| `launcher/LaunchTuning.java` | Flywheel PIDF, RPM and launch-sequence timings, editable live in Panels > Configurables |
+| `launcher/LaunchSequence.java` | Load / feed / shot-detect / unjam state machine shared by TeleOp and auto |
+| `launcher/AutoLauncher.java` | Autonomous launch: turret swing, aim, LaunchSequence, empty confirmation |
+| `launcher/LaunchOnTheMove.java` | Robot velocity and goal distance for launching on the move |
+| `launcher/FlywheelVoltageComp.java` | Scales flywheel PIDF by battery voltage |
+| `turret/TurretTracker.java`, `turret/TurretDirection.java` | Limelight + heading turret aiming; FORWARD / REVERSE presets |
+| `logging/LaunchLog.java` | Per-step and per-shot CSV logs |
+| `logging/HeadingLog.java`, `logging/HeadingMonitor.java` | Heading event log and Pinpoint dropout logging |
+| `auto/AutoHandoff.java` | Passes heading, turret and wedge state from auto to TeleOp |
+| `lights/RobotLights.java`, `lights/LightsResetOnStop.java` | goBILDA Prism LED status lights; idle color after every OpMode |
+| `Prism/` | goBILDA Prism driver, animations and `GoBildaPrismConfigurator` OpMode |
 | `auto/FullAuto.java` | **Full Auto** — competition autonomous (PRIMARY / SECONDARY) |
 | `auto/LaunchFourAuto.java` | **Launch 4 (no drive)** — launch the preloads only |
-| `teleop/*Test.java`, `LauncherTuning`, `PrismLightSetup` | Bench / setup tools |
+| `testing/` | Bench / setup OpModes: `*Test.java`, `LauncherTuning`, `PrismLightSetup` |
 | `pedro/` | Pedro Pathing constants and tuning OpModes |
 
 ## Hardware map
@@ -1533,20 +1547,30 @@ the routine that will run, the Limelight pipelines and the park timeout.
 
 | Switches | Routine |
 | --- | --- |
-| Blue Scoring, Red Audience | **PRIMARY** — launch preloads, collect flower 1, launch, collect flower 2, launch, park right |
-| Blue Audience, Red Scoring | **SECONDARY** — wait for a Limelight target (flywheel off), launch preloads, drive to park right |
+| Blue Scoring, Red Audience | **PRIMARY** — launch preloads, collect flower 1, launch, collect flower 2, launch, park (the wedge goes up only once the robot is moving away on the park path) |
+| Blue Audience, Red Scoring | **SECONDARY** — wait for a Limelight target (flywheel off), launch preloads; pull forward, wedge down, turret to reverse; collect flower 2 with the turret tracking the same goal; launch; park (the wedge goes up only once the robot is moving away on the park path) |
 
 **INIT controls (gamepad 1):**
 - D-pad up / down: park timeout ± 1 s (default 26 s, range 5–29 s).
-- D-pad left / right: park position. This is disabled (`AUTO_PARK_POSITION_SELECT_ENABLED`) until a park-left path exists, so the robot always parks right.
+- D-pad left / right: park position (`AUTO_PARK_POSITION_SELECT_ENABLED`). Right parks at (132, 20), left at (132, 51) (blue coordinates), facing the way the robot started the match. The default is right.
+
+**INIT controls for SECONDARY (gamepad 2), to work around alliance partners:**
+- D-pad up / down: wait before park ± 1 s (default 0 s, up to 25 s). The robot holds where it is before starting its park path; the park timeout still ends the wait.
+- Y: skip flower 2 (default Not Skipped). Skipped: launch the preloads, pull forward and wait there (not in front of the flower), then straight to park with no turn.
 
 ### Automations
 - **Park timeout:** when it runs out, the auto stops whatever it's doing and drives straight to the park pose, unless it is already on its park path.
 - **Possession guard:** a launch only counts as finished once the beam has seen no ball for 1 s after the last shot.
-  - Launches that end STUCK or TIMEOUT are retried.
+  - Launches that end STUCK or TIMEOUT are retried, and so are launches that run out of balls right after intake jam-clear pulses that freed nothing (a ball is probably still jammed). The retry only looks for the balls not launched yet.
+  - Out of balls means no ball reached the beam for 4.2 s (`AUTO_NO_BALL_TIMEOUT_SEC`), long enough for all 3 jam-clear pulses.
   - If the robot still isn't confirmed empty, the next collection steps are skipped, so it never holds more than 4 balls.
 - **Last launch:** turns the flywheel off and returns the turret to the hold position.
-- **Flower intake:** the flower intake paths end softly (slower, looser end conditions, with a 2 s cutoff), then the robot holds its position instead of pushing into the flower.
+- **Hive check (PRIMARY, off by default, `AUTO_HIVE_CHECK_ENABLED`):** after collecting flower 1, the robot waits at flower 1 staging for up to 3 s (`AUTO_HIVE_CHECK_SEC`) while the Limelight looks at goal 1 on the start-side pipeline.
+  - A valid result with at least 2 tags (`AUTO_HIVE_CHECK_MIN_TAGS`) means goal 1 is still in its original position. The robot drives straight back to the start, launches the flower 1 balls at goal 1, then drives straight to park. Flower 2 is skipped.
+  - Otherwise (tipped up, or not seen in time) the routine carries on to flower 2 as usual.
+  - Off until the Limelight can reliably see both tags from flower 1 staging. The return and park paths are straight lines that are not in the `.pp.json` files yet.
+- **Flower intake (both autos, every flower):** the path counts as at its end from 85% of the way (`FLOWER_INTAKE_PARAMETRIC_T`), approaches slower with looser end conditions and a 250 ms end timeout, with a 2 s cutoff; then the robot holds its position instead of pushing into the flower.
+- **Park paths:** cut off after 5 s (8 s for the hive-check park from the start, `AUTO_PARK_*FOLLOW_TIMEOUT_MS`), then the robot holds where it is, so it doesn't keep pushing against a partner. Logged as `PARK_PATH_END`.
 - **SECONDARY start:** adds a 180° heading offset, used through TeleOp too, so leave the switches as set.
 - **Handoff to TeleOp:** heading, turret position and wedge UP/DOWN are passed to Main 2026 (valid for 120 s). Main 2026 is preselected after Full Auto.
 
@@ -1554,12 +1578,13 @@ the routine that will run, the Limelight pipelines and the park timeout.
 - **Launch sequence (hold A):**
   - stages a ball at the beam, waits for the flywheel to reach speed, and feeds;
   - detects each shot by the flywheel RPM dip;
-  - reverses and re-pushes a stuck ball;
+  - reverses and re-pushes a stuck ball (no shot 0.7 s after the ball passes the beam, `UPTAKE_STUCK_TIMEOUT_SEC`);
+  - pulses the intake in reverse when the next ball doesn't reach the beam within 1 s: a gentle pulse first (−0.4 for 0.15 s), then stronger ones (−0.6 for 0.2 s, `INTAKE_UNJAM_STRONG_POWER`), up to 3 per ball;
   - the first shot after spin-up waits until the flywheel is within 50 RPM of the setpoint.
 - **Flywheel voltage compensation:** the PIDF gains are scaled by 11.7 V / filtered battery voltage. This can be switched off in Panels.
 - **Uptake interlock:** the uptake can't feed forward unless the flywheel is on and up to speed (loading to the beam is allowed).
 - **Turret tracking:** the turret aims using the Limelight tx, with heading-change assist. It returns to the hold position if the Limelight stops sending.
-- **Heading backup:** the IMU takes over when the Pinpoint drops out, and the Pinpoint heading is corrected when it comes back.
+- **Heading backup:** the IMU takes over when the Pinpoint drops out, and the Pinpoint heading is corrected when it comes back. If 3 corrections (`HEADING_REALIGN_MAX_WRITES`) don't bring it within 3° of the IMU, a Pinpoint within 15° is used as it is (`PINPOINT_ACCEPTED`); a bigger difference stays on the IMU with no more corrections.
 
 ## Tuning
 - **Panels > Configurables:** `LaunchTuning` (flywheel P/I/D/F, RPM, uptake speeds, launch timings). Changes take effect immediately; INIT telemetry warns when any value differs from its default.
@@ -1675,7 +1700,7 @@ Columns: `t_s`, `event`, `burst`, `ball` (shots so far in the burst), `state` (l
 | `NUDGE` | Intake pulse pushing a ball sitting at the beam onto the uptake |
 | `PRESTAGE` | A ball was already past the beam when launching started; reversed to the beam first |
 | `UNJAM` | Uptake stuck-ball recovery started (`try n`) |
-| `INTAKE_UNJAM` | Gentle intake reverse pulse for a ball not reaching the beam (`try n`) |
+| `INTAKE_UNJAM` | Intake reverse pulse for a ball not reaching the beam (`try n;power=…`; gentle first, stronger from try 2) |
 | `FLYWHEEL` | Operator: flywheel on/off (GP2 B, or GP2 A turning it on) |
 | `TRACKING` | Operator: turret tracking on/off (GP2 X) |
 | `LOTM` | Operator: launch on the move on/off (GP2 BACK) |
@@ -1683,7 +1708,7 @@ Columns: `t_s`, `event`, `burst`, `ball` (shots so far in the burst), `state` (l
 | `EMERGENCY` | Operator: emergency FWD (GP2 RB), REV (GP2 LB) or off |
 | `SPEED` | Driver: full/slow drive speed (GP1 left stick button) |
 | `HEADING_RESET` | Driver: heading reset (GP1 START), with the heading before |
-| Auto only | `AUTO_MODE`, `LAUNCH_START`, `SWING_DONE`, `TURRET`, `AIMED`, `WAIT_NEXT_BALL`, `NEXT_BALL`, `LAUNCH_END`, `LAUNCH_ABORT`, `LAUNCH_RETRY`, `POSSESSION_GUARD`, `CONFIRM_EMPTY`, `COLLECT_SKIPPED`, `FLOWER_INTAKE_END`, `SECONDARY_WAIT_TARGET`, `SECONDARY_TARGET_SEEN`, `FAILSAFE` |
+| Auto only | `AUTO_MODE`, `LAUNCH_START`, `SWING_DONE`, `TURRET`, `AIMED`, `WAIT_NEXT_BALL`, `NEXT_BALL`, `LAUNCH_END`, `LAUNCH_ABORT`, `LAUNCH_RETRY`, `POSSESSION_GUARD`, `CONFIRM_EMPTY`, `COLLECT_SKIPPED`, `FLOWER_INTAKE_END`, `SECONDARY_WAIT_TARGET`, `SECONDARY_TARGET_SEEN`, `TRACKING_START`, `PARK_WAIT`, `PARK_PATH_END`, `HIVE_CHECK_START`, `HIVE_CHECK_END`, `FAILSAFE` |
 
 ### `heading_log.csv`
 
@@ -1691,6 +1716,9 @@ Appended by every OpMode (never cleared). Columns: `wall_time`, `opmode`, `t_s`,
 `pinpoint_deg`, `imu_deg`, `heading_deg`, `source`, `detail`. Events: `AUTO_START`,
 `AUTO_END` (with what was handed to TeleOp), `TELEOP_START`, `TELEOP_END`, `LAUNCH_HEADING`,
 `DRIVER_HEADING_RESET`, `PINPOINT_LOST`, `PINPOINT_RECOVERED`, `PINPOINT_REALIGN`,
+`PINPOINT_REALIGN_READBACK` (TeleOp: the heading read back after a correction, to check it
+landed), `PINPOINT_ACCEPTED` (corrections didn't take, Pinpoint used as it is),
+`PINPOINT_DISAGREE` (auto: Pinpoint and IMU differ, below the 45° correction threshold),
 `SOURCE_CHANGE`.
 
 ## Backups in this repo

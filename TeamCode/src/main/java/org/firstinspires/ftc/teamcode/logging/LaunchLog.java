@@ -1,5 +1,7 @@
-package org.firstinspires.ftc.teamcode;
+package org.firstinspires.ftc.teamcode.logging;
 
+import org.firstinspires.ftc.teamcode.launcher.LaunchSequence;
+import org.firstinspires.ftc.teamcode.launcher.LaunchTuning;
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileWriter;
@@ -263,7 +265,8 @@ public class LaunchLog {
                     actualRpm, underspeed, uptakeRpm, intakePower, volts);
         }
         if (seq.didIntakeUnjamStartThisLoop()) {
-            event(nowSec, "INTAKE_UNJAM", st, "try " + seq.getIntakeUnjamsThisBall(),
+            event(nowSec, "INTAKE_UNJAM", st, String.format(Locale.US, "try %d;power=%.2f",
+                            seq.getIntakeUnjamsThisBall(), seq.getIntakeUnjamPower()),
                     setpointRpm, actualRpm, underspeed, uptakeRpm, intakePower, volts);
         }
 

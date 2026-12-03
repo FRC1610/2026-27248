@@ -178,9 +178,11 @@ public final class Constants {
     public static final double LAUNCH_NUDGE_INTAKE_POWER = 1.0;
     /**
      * Stuck ball: uptake fed forward this long (s) with no shot (timed from the start of feeding,
-     * and again from the ball passing the beam). Normal phases take <= ~0.37 s.
+     * and again from the ball passing the beam). 2026-11-30: beam-to-shot took 0.21 s typically,
+     * 0.48 s at the 99th percentile; at 0.5 s, 7 of 34 unjams fired just before the shot
+     * (beam-to-shot 0.58-0.62 s). 0.7 s skips those and delays a real jam-clear by 0.2 s.
      */
-    public static final double UPTAKE_STUCK_TIMEOUT_SEC = 0.5;
+    public static final double UPTAKE_STUCK_TIMEOUT_SEC = 0.7;
     /** Stuck ball: uptake power (negative = reverse) used to back the ball up to the beam. */
     public static final double UPTAKE_UNJAM_POWER = -1.0;
     /** Longest reverse (s) while waiting for the stuck ball to reach the beam. */
@@ -216,16 +218,27 @@ public final class Constants {
      */
     public static final double INTAKE_UNJAM_POWER = -0.4;
     public static final double INTAKE_UNJAM_REVERSE_SEC = 0.15;
+    /**
+     * Stronger pulse used from the 2nd jam-clear pulse on the same ball. 2026-11-30: the first
+     * gentle pulse freed 12 of 20 jams, but repeating it freed only 2 of 9. Kept short of the
+     * -1.0 / 0.25 s that pushed balls out of the intake (2026-11-29). Starting value; tune.
+     */
+    public static final double INTAKE_UNJAM_STRONG_POWER = -0.6;
+    public static final double INTAKE_UNJAM_STRONG_REVERSE_SEC = 0.2;
     /** Jam-clear pulses per ball; after that loading just keeps running forward. */
     public static final int MAX_INTAKE_UNJAMS_PER_BALL = 3;
 
     // ---- Autonomous launch (AutoLauncher) ----
     /**
      * Out of balls: if the launch sequence has been loading (intake + uptake running) this long
-     * (s) without indexBeam1 seeing the next ball, the robot is treated as empty and the launch
-     * ends early. Must cover the slowest intake-to-beam trip. Starting value; tune.
+     * (s) without indexBeam1 seeing the next ball, the launch ends early (OUT_OF_BALLS). Must
+     * cover the slowest intake-to-beam trip plus all MAX_INTAKE_UNJAMS_PER_BALL jam-clear
+     * pulses: pulses start at ~1.0, ~2.15 and ~3.35 s, and a freed ball reached the beam
+     * 0.33-0.8 s after its pulse started (2026-11-30). At 2.5 s only 2 pulses fitted, and 3
+     * launches ended with balls still inside. If a pulse fired during the wait, the robot is NOT
+     * counted as empty.
      */
-    public static final double AUTO_NO_BALL_TIMEOUT_SEC = 2.5;
+    public static final double AUTO_NO_BALL_TIMEOUT_SEC = 4.2;
     /**
      * Longest wait (s) for the turret to lock on the target (after swinging to the launch's start
      * direction) before launching anyway from where it points.
@@ -246,10 +259,15 @@ public final class Constants {
      * the TeleOp handoff to the IMU-based heading.
      */
     public static final double AUTO_HEADING_REALIGN_MIN_DEG = 45.0;
+    /**
+     * FullAuto INIT warning: the IMU (zeroed at INIT) has turned more than this (deg), so the
+     * robot was moved after INIT, while the Pinpoint's own IMU was calibrating.
+     */
+    public static final double AUTO_INIT_TURNED_WARN_DEG = 2.0;
     /** Extra launch attempts (FullAuto) when a launch ends without confirming the robot empty. */
     public static final int AUTO_LAUNCH_EMPTY_RETRIES = 1;
     /** Time limit (s) for each extra launch attempt. */
-    public static final double AUTO_LAUNCH_RETRY_TIMEOUT_SEC = 4.0;
+    public static final double AUTO_LAUNCH_RETRY_TIMEOUT_SEC = 5.0;
     /**
      * Park timeout (s into auto, FullAuto): at this time the routine is abandoned (any launch
      * stopped) and the robot drives to the park pose. Default; adjustable during INIT with
@@ -260,10 +278,46 @@ public final class Constants {
     public static final double AUTO_PARK_TIMEOUT_MIN_SEC = 5.0;
     public static final double AUTO_PARK_TIMEOUT_MAX_SEC = 29.0;
     /**
-     * Park position choice during INIT (gamepad1 d-pad left/right). Disabled until a park-left
-     * path exists: while false, the robot always parks RIGHT.
+     * Park position choice during INIT (gamepad1 d-pad left/right): RIGHT (132, 20) or LEFT
+     * (132, 51), blue coordinates (see FullAuto.buildPoses). While false, the robot always parks
+     * RIGHT.
      */
-    public static final boolean AUTO_PARK_POSITION_SELECT_ENABLED = false;
+    public static final boolean AUTO_PARK_POSITION_SELECT_ENABLED = true;
+    /**
+     * SECONDARY, for working around alliance partners (set during INIT on gamepad2):
+     * wait before park (d-pad up/down, AUTO_PARK_WAIT_STEP_SEC steps, 0..AUTO_PARK_WAIT_MAX_SEC):
+     * the robot holds where it is this long before starting its park path. The park timeout
+     * still applies and cuts the wait short.
+     */
+    public static final double AUTO_PARK_WAIT_DEFAULT_SEC = 0.0;
+    public static final double AUTO_PARK_WAIT_STEP_SEC = 1.0;
+    public static final double AUTO_PARK_WAIT_MAX_SEC = 25.0;
+    /**
+     * SECONDARY skip flower (gamepad2 Y toggles during INIT): after launching the preloads, drive
+     * pull forward -> flower 2 staging -> park, without collecting flower 2 or a second launch.
+     */
+    public static final boolean AUTO_SKIP_FLOWER_DEFAULT = false;
+
+    /**
+     * FullAuto PRIMARY hive check at flower 1 staging, after collecting: the robot holds still
+     * for up to AUTO_HIVE_CHECK_SEC while the Limelight looks at goal 1 on the start-side
+     * pipeline. A valid result with at least AUTO_HIVE_CHECK_MIN_TAGS tags means goal 1 is still
+     * in its original position (not tipped up): the robot drives back to the start, launches
+     * the flower 1 balls at goal 1 and parks, skipping flower 2. Otherwise it goes on to flower 2
+     * as usual. Off until the Limelight can reliably see both tags from flower 1 staging.
+     */
+    public static final boolean AUTO_HIVE_CHECK_ENABLED = false;
+    public static final double AUTO_HIVE_CHECK_SEC = 3.0;
+    /**
+     * Tags needed in one result to count goal 1 as in its original position. 2 matches a
+     * pipeline set to be valid only with two tags; 1 leaves the decision to the pipeline alone.
+     */
+    public static final int AUTO_HIVE_CHECK_MIN_TAGS = 2;
+    /** Outtake (reverse intake and uptake). Not used yet. */
+    public static final double AUTO_OUTTAKE_SEC = 1.5;
+    public static final double AUTO_OUTTAKE_INTAKE_POWER = -1.0;
+    public static final double AUTO_OUTTAKE_UPTAKE_POWER = -1.0;
+
 
     // ---- Uptake beam sensor (indexBeam1) ----
     /**
@@ -341,6 +395,12 @@ public final class Constants {
     public static final double HEADING_AGREE_DEG = 3.0;
     /** ...for this many loops in a row before it is used again. */
     public static final int PINPOINT_RETRUST_LOOPS = 25;
+    /**
+     * Heading writes to a distrusted Pinpoint before giving up on writing (HeadingFusion): then a
+     * Pinpoint within HEADING_JUMP_DEG of the IMU-based heading is used as it is. 2026-11-30: one
+     * TeleOp wrote it ~820 times, each reading back ~3 deg off, and never trusted it again.
+     */
+    public static final int HEADING_REALIGN_MAX_WRITES = 3;
 
     // ---- Full Auto: driving into a flower (FullAuto.followIntoFlower / flowerIntakeModifiers) ----
     /**
@@ -362,6 +422,17 @@ public final class Constants {
      * declares the path complete; the robot then holds where it is.
      */
     public static final double FLOWER_INTAKE_FOLLOW_TIMEOUT_MS = 2000.0;
+
+    // ---- Full Auto: park paths (FullAuto.followToPark) ----
+    /**
+     * Park path safety net: the follow is ended after this long (ms) even if Pedro hasn't
+     * finished (e.g. a partner robot is in the way), and the robot holds where it is. For the
+     * park paths from flower 2 and from SECONDARY's pull-forward spot (~40-55 in). 2026-11-30:
+     * the failsafe drove from flower 2 to the right park in under 4 s, turning 180 deg on the way.
+     */
+    public static final double AUTO_PARK_FOLLOW_TIMEOUT_MS = 5000.0;
+    /** The same for the hive-check park, from the PRIMARY start (~115 in). */
+    public static final double AUTO_PARK_FROM_START_FOLLOW_TIMEOUT_MS = 8000.0;
 
     // ---- Pinpoint I2C ----
     /**

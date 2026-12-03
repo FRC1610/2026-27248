@@ -1,6 +1,6 @@
 {
   "version": "2.0.0",
-  "timestamp": "2026-11-29T16:28:13.994Z",
+  "timestamp": "2026-12-03T01:11:49.145Z",
   "startPoint": {
     "x": 83.23715958505308,
     "y": 132.50928308840477,
@@ -20,8 +20,8 @@
       "waitAfterName": "",
       "kind": "atomic",
       "endPoint": {
-        "x": 117.8533681332885,
-        "y": 94.28329784414943
+        "x": 118,
+        "y": 94.75
       },
       "controlPoints": [],
       "heading": {
@@ -57,8 +57,8 @@
       "waitAfterName": "",
       "kind": "atomic",
       "endPoint": {
-        "x": 127.67,
-        "y": 94.31236611083679
+        "x": 127.5,
+        "y": 94.75
       },
       "controlPoints": [],
       "heading": {
@@ -94,8 +94,8 @@
       "waitAfterName": "",
       "kind": "atomic",
       "endPoint": {
-        "x": 118.10936757971034,
-        "y": 94.34571252370328
+        "x": 118,
+        "y": 94.75
       },
       "controlPoints": [],
       "heading": {
@@ -131,8 +131,8 @@
       "waitAfterName": "",
       "kind": "atomic",
       "endPoint": {
-        "x": 94.4,
-        "y": 13.68
+        "x": 94.5,
+        "y": 13
       },
       "controlPoints": [
         {
@@ -173,8 +173,8 @@
       "waitAfterName": "",
       "kind": "atomic",
       "endPoint": {
-        "x": 94.41629761966527,
-        "y": 24.37499388648373
+        "x": 94.5,
+        "y": 24
       },
       "controlPoints": [],
       "heading": {
@@ -210,8 +210,8 @@
       "waitAfterName": "",
       "kind": "atomic",
       "endPoint": {
-        "x": 94.45225478902061,
-        "y": 12.99190075906058
+        "x": 94.5,
+        "y": 13
       },
       "controlPoints": [],
       "heading": {
@@ -247,8 +247,8 @@
       "waitAfterName": "",
       "kind": "atomic",
       "endPoint": {
-        "x": 132.9239600552158,
-        "y": 21.280899454126025
+        "x": 132,
+        "y": 20
       },
       "controlPoints": [],
       "heading": {

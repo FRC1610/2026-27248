@@ -1,4 +1,4 @@
-package org.firstinspires.ftc.teamcode.teleop;
+package org.firstinspires.ftc.teamcode;
 
 import com.bylazar.telemetry.PanelsTelemetry;
 import com.bylazar.telemetry.TelemetryManager;
@@ -13,18 +13,15 @@ import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.Pose2D;
 import org.firstinspires.ftc.robotcore.internal.system.AppUtil;
-import org.firstinspires.ftc.teamcode.AutoHandoff;
-import org.firstinspires.ftc.teamcode.Constants;
-import org.firstinspires.ftc.teamcode.HeadingFusion;
-import org.firstinspires.ftc.teamcode.HeadingLog;
-import org.firstinspires.ftc.teamcode.HeadingMonitor;
-import org.firstinspires.ftc.teamcode.RobotHardware;
-import org.firstinspires.ftc.teamcode.LaunchOnTheMove;
-import org.firstinspires.ftc.teamcode.LaunchLog;
-import org.firstinspires.ftc.teamcode.LaunchSequence;
-import org.firstinspires.ftc.teamcode.LaunchTuning;
-import org.firstinspires.ftc.teamcode.RobotLights;
-import org.firstinspires.ftc.teamcode.TurretTracker;
+import org.firstinspires.ftc.teamcode.auto.AutoHandoff;
+import org.firstinspires.ftc.teamcode.logging.HeadingLog;
+import org.firstinspires.ftc.teamcode.logging.HeadingMonitor;
+import org.firstinspires.ftc.teamcode.launcher.LaunchOnTheMove;
+import org.firstinspires.ftc.teamcode.logging.LaunchLog;
+import org.firstinspires.ftc.teamcode.launcher.LaunchSequence;
+import org.firstinspires.ftc.teamcode.launcher.LaunchTuning;
+import org.firstinspires.ftc.teamcode.lights.RobotLights;
+import org.firstinspires.ftc.teamcode.turret.TurretTracker;
 
 import java.io.BufferedWriter;
 import java.io.File;
@@ -196,6 +193,10 @@ public class MainTeleOp extends LinearOpMode {
                     "alliance=" + (robot.isRedAlliance() ? "RED" : "BLUE")
                             + ";from_auto=" + handoffHeading);
             double lastFusedHeading = Double.NaN;
+            // Last realign write to the Pinpoint, until its read-back is logged.
+            double realignWrittenRad = Double.NaN;
+            double realignImuRad = Double.NaN;
+            double realignWrittenSec = 0;
 
             ElapsedTime loopTimer = new ElapsedTime();
             double lastLoopSec = loopTimer.seconds();
@@ -256,11 +257,35 @@ public class MainTeleOp extends LinearOpMode {
                             fusedHeading, headingSource, robot::getPinpointStatusName,
                             robot::getPinpointDiagnostics);
                 }
+                // Read-back of the last realign write (first good read after it), to find out why
+                // writes landed ~3 deg off on 2026-11-30.
+                if (!Double.isNaN(realignWrittenRad) && pinpointOk) {
+                    headingMonitor.log(nowSec, "PINPOINT_REALIGN_READBACK", String.format(
+                            Locale.US, "written_deg=%.2f;readback_deg=%.2f;error_deg=%.2f;"
+                                    + "imu_change_deg=%.2f;after_s=%.3f",
+                            Math.toDegrees(realignWrittenRad), Math.toDegrees(pinpointHeading),
+                            Math.toDegrees(AngleUnit.normalizeRadians(
+                                    pinpointHeading - realignWrittenRad)),
+                            Math.toDegrees(AngleUnit.normalizeRadians(imuYaw - realignImuRad)),
+                            nowSec - realignWrittenSec));
+                    realignWrittenRad = Double.NaN;
+                }
                 if (!Double.isNaN(realignHeading)) {
                     headingMonitor.log(nowSec, "PINPOINT_REALIGN", String.format(Locale.US,
                             "pinpoint_deg=%.1f;set_to_deg=%.1f (from IMU)",
                             Math.toDegrees(pinpointHeading), Math.toDegrees(realignHeading)));
                     robot.setPinpointHeading(realignHeading);
+                    headingFusion.noteRealignWritten();
+                    realignWrittenRad = realignHeading;
+                    realignImuRad = imuYaw;
+                    realignWrittenSec = nowSec;
+                }
+                double acceptedDeg = headingFusion.takeAcceptedOffsetDeg();
+                if (!Double.isNaN(acceptedDeg)) {
+                    headingMonitor.log(nowSec, "PINPOINT_ACCEPTED", String.format(Locale.US,
+                            "offset_deg=%.2f;writes=%d (realign writes didn't fix it: Pinpoint "
+                                    + "used as it is)", acceptedDeg,
+                            Constants.HEADING_REALIGN_MAX_WRITES));
                 }
                 lastFusedHeading = fusedHeading;
                 boolean headingValid = !Double.isNaN(fusedHeading);
@@ -429,7 +454,7 @@ public class MainTeleOp extends LinearOpMode {
                             // short intake reverse to free it (LaunchSequence intake jam-clear).
                             intakePower = !launchActive ? driverIntakePower
                                     : launchSequence.isIntakeReversing()
-                                    ? LaunchTuning.INTAKE_UNJAM_POWER
+                                    ? launchSequence.getIntakeUnjamPower()
                                     : LaunchTuning.LAUNCH_INTAKE_POWER;
                             uptakeStatus = launchSequence.isIntakeReversing()
                                     ? "LOADING (INTAKE UNJAM)" : "LOADING";

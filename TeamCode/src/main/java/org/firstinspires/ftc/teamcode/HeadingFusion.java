@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode;
 
+
 /**
  * Picks the robot heading for driving from the Pinpoint, with the Control Hub IMU as a backup.
  * Pure logic, no hardware: call {@link #update} once per loop.
@@ -16,6 +17,9 @@ package org.firstinspires.ftc.teamcode;
  *       plus the remembered difference is used, so driving continues without a jump. The Pinpoint
  *       is trusted again after agreeing with the IMU for PINPOINT_RETRUST_LOOPS loops in a row;
  *       {@link #takeRealignRequest} asks the caller to write the correct heading back to it.
+ *       If HEADING_REALIGN_MAX_WRITES writes don't bring it within HEADING_AGREE_DEG, the
+ *       Pinpoint is taken back as it is when within HEADING_JUMP_DEG (the IMU offset is re-based
+ *       to it), otherwise the IMU stays in use with no more writes.
  *   <li><b>NONE</b>: neither is usable; the caller should drive robot-centric.
  * </ul>
  */
@@ -33,6 +37,9 @@ public class HeadingFusion {
     private int agreeLoops = 0;
     private int realignCooldown = 0;
     private double realignHeading = Double.NaN;
+    /** Realign writes since the Pinpoint was last distrusted (noteRealignWritten). */
+    private int realignWrites = 0;
+    private double acceptedOffsetDeg = Double.NaN;
     private Source source = Source.NONE;
 
     /**
@@ -44,6 +51,7 @@ public class HeadingFusion {
         agreeLoops = 0;
         realignCooldown = 0;
         realignHeading = Double.NaN;
+        realignWrites = 0;
     }
 
     /**
@@ -62,6 +70,7 @@ public class HeadingFusion {
             // Lost: when it comes back it must agree with the IMU before it is used again.
             pinpointTrusted = false;
             agreeLoops = 0;
+            realignWrites = 0;
         } else if (canCompare) {
             double expected = wrap(imuRad + imuOffset);
             double errorDeg = Math.abs(Math.toDegrees(wrap(pinpointRad - expected)));
@@ -69,10 +78,23 @@ public class HeadingFusion {
                 if (errorDeg > Constants.HEADING_JUMP_DEG) {
                     pinpointTrusted = false;
                     agreeLoops = 0;
+                    realignWrites = 0;
                     requestRealign(expected);
                 }
             } else if (errorDeg <= Constants.HEADING_AGREE_DEG) {
-                if (++agreeLoops >= Constants.PINPOINT_RETRUST_LOOPS) pinpointTrusted = true;
+                if (++agreeLoops >= Constants.PINPOINT_RETRUST_LOOPS) retrust();
+            } else if (realignWrites >= Constants.HEADING_REALIGN_MAX_WRITES) {
+                // The writes didn't bring it within HEADING_AGREE_DEG (2026-11-30: each write
+                // read back ~3 deg off, ~820 writes in one TeleOp). A small, steady difference is
+                // a write inaccuracy, not a reset: take the Pinpoint as it is and follow it from
+                // here (re-basing the IMU offset), instead of rewriting it forever. A large one
+                // stays on the IMU, with no more writes.
+                agreeLoops = 0;
+                if (errorDeg < Constants.HEADING_JUMP_DEG) {
+                    acceptedOffsetDeg = Math.toDegrees(wrap(pinpointRad - expected));
+                    imuOffset = wrap(pinpointRad - imuRad);
+                    retrust();
+                }
             } else {
                 agreeLoops = 0;
                 requestRealign(expected);
@@ -104,6 +126,33 @@ public class HeadingFusion {
         if (realignCooldown > 0) return;
         realignHeading = headingRad;
         realignCooldown = REALIGN_COOLDOWN_LOOPS;
+    }
+
+    private void retrust() {
+        pinpointTrusted = true;
+        agreeLoops = 0;
+        realignWrites = 0;
+    }
+
+    /**
+     * The caller wrote the last realign request to the Pinpoint. After
+     * HEADING_REALIGN_MAX_WRITES writes that didn't bring it within HEADING_AGREE_DEG, no more are
+     * requested (see {@link #takeAcceptedOffsetDeg()}). Requests the caller chose not to write
+     * (e.g. Full Auto below AUTO_HEADING_REALIGN_MIN_DEG) don't count.
+     */
+    public void noteRealignWritten() {
+        realignWrites++;
+    }
+
+    /**
+     * If the Pinpoint was just taken back as it is after HEADING_REALIGN_MAX_WRITES writes didn't
+     * fix it: its difference from the IMU-based heading (deg) at that moment, else NaN. Each
+     * event is returned once (for logging).
+     */
+    public double takeAcceptedOffsetDeg() {
+        double d = acceptedOffsetDeg;
+        acceptedOffsetDeg = Double.NaN;
+        return d;
     }
 
     /**

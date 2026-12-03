@@ -1,5 +1,10 @@
-package org.firstinspires.ftc.teamcode;
+package org.firstinspires.ftc.teamcode.launcher;
 
+import org.firstinspires.ftc.teamcode.Constants;
+import org.firstinspires.ftc.teamcode.RobotHardware;
+import org.firstinspires.ftc.teamcode.logging.LaunchLog;
+import org.firstinspires.ftc.teamcode.turret.TurretDirection;
+import org.firstinspires.ftc.teamcode.turret.TurretTracker;
 import com.qualcomm.hardware.limelightvision.LLResult;
 
 import java.util.Locale;
@@ -40,7 +45,8 @@ import java.util.Locale;
  *       launched too), so the robot is confirmed empty ({@link #isConfirmedEmpty()});
  *   <li>{@link Result#OUT_OF_BALLS}: the sequence loaded (intake + uptake) for
  *       AUTO_NO_BALL_TIMEOUT_SEC without the beam seeing another ball, so the robot is empty
- *       (also right at the start if no ball is loaded);
+ *       (also right at the start if no ball is loaded), unless intake jam-clear pulses fired
+ *       during that wait: then a ball is probably still jammed, and it is not confirmed empty;
  *   <li>{@link Result#STUCK}: a ball stayed stuck after all stuck-ball retries;
  *   <li>{@link Result#TIMEOUT}: the time limit given to {@link #start} passed.
  * </ul>
@@ -66,6 +72,8 @@ public class AutoLauncher {
     private LaunchSequence sequence;
     private TurretTracker tracker;
     private TurretDirection direction = TurretDirection.FORWARD;
+    /** Turret servo position the launch starts from (the direction's, unless given). */
+    private double startPosition = TurretDirection.FORWARD.servoPosition();
     /** Limelight pipeline for this launch; -1 = the alliance's all-tags pipeline. */
     private int pipeline = -1;
     private Result result = Result.NOT_STARTED;
@@ -81,6 +89,8 @@ public class AutoLauncher {
     private boolean confirmingEmpty;
     /** The launch ended with the robot confirmed empty (DONE after confirming, or OUT_OF_BALLS). */
     private boolean confirmedEmpty;
+    /** OUT_OF_BALLS right after intake jam-clear pulses that freed nothing (not empty). */
+    private boolean intakeJamUnresolved;
     private LaunchSequence.State state = LaunchSequence.State.IDLE;
     private double intakePower = 0;
     private double actualRpm = 0;
@@ -121,19 +131,32 @@ public class AutoLauncher {
      */
     public void start(int maxShots, double flywheelRpm, double timeoutSec,
                       TurretDirection direction, int pipeline) {
+        start(maxShots, flywheelRpm, timeoutSec, direction, pipeline, Double.NaN);
+    }
+
+    /**
+     * Starts a launch with the turret starting at a given servo position instead of the
+     * direction's (e.g. where tracking already has it aimed, so there is no swing back). The
+     * direction is still where the turret returns if the Limelight stops sending. NaN = the
+     * direction's position.
+     */
+    public void start(int maxShots, double flywheelRpm, double timeoutSec,
+                      TurretDirection direction, int pipeline, double turretStartPosition) {
         this.pipeline = pipeline;
         selectPipeline(); // switch now, so the Limelight is ready by the end of the swing
         this.maxShots = maxShots;
         this.flywheelRpm = flywheelRpm;
         this.timeoutSec = timeoutSec;
         this.direction = direction == null ? TurretDirection.FORWARD : direction;
-        double startPosition = this.direction.servoPosition();
+        double startPosition = Double.isFinite(turretStartPosition) ? turretStartPosition
+                : this.direction.servoPosition();
+        this.startPosition = startPosition;
         // Time for the servo to get there from its last commanded position, before vision is used.
         double swingDeg = Math.abs(TurretTracker.positionToAngle(startPosition)
                 - TurretTracker.positionToAngle(robot.getTurretPosition()));
         swingSec = Double.isFinite(swingDeg)
                 ? swingDeg / Constants.TURRET_SWING_SPEED_DEG_PER_SEC : 0;
-        tracker = new TurretTracker(startPosition, startPosition);
+        tracker = new TurretTracker(startPosition, this.direction.servoPosition());
         robot.setTurretPosition(startPosition);
         sequence = new LaunchSequence(robot.isBallAtUptake());
         elapsedSec = 0;
@@ -142,6 +165,7 @@ public class AutoLauncher {
         loadingSec = 0;
         confirmingEmpty = false;
         confirmedEmpty = false;
+        intakeJamUnresolved = false;
         intakePower = 0;
         state = LaunchSequence.State.IDLE;
         result = maxShots > 0 ? Result.RUNNING : Result.DONE;
@@ -185,7 +209,7 @@ public class AutoLauncher {
         // ---- Turret: swing to the start direction, then track ----
         boolean swingDone = elapsedSec >= swingSec;
         if (!swingDone) {
-            robot.setTurretPosition(direction.servoPosition());
+            robot.setTurretPosition(startPosition);
         } else {
             selectPipeline();
             robot.refreshLimelightResult();
@@ -263,7 +287,12 @@ public class AutoLauncher {
             result = Result.STUCK;
         } else if (loadingSec > Constants.AUTO_NO_BALL_TIMEOUT_SEC) {
             result = Result.OUT_OF_BALLS;
-            confirmedEmpty = true;
+            // Intake jam-clear pulses fired during this wait and no ball came: more likely a ball
+            // still jammed in the intake than an empty robot (2026-11-30: 3 launches ended
+            // "empty" this way, then the next launch fired 6). Not empty: the caller retries and
+            // the possession guard skips collecting.
+            intakeJamUnresolved = sequence.getIntakeUnjamsThisBall() > 0;
+            confirmedEmpty = !intakeJamUnresolved;
         } else if (elapsedSec > timeoutSec) {
             result = Result.TIMEOUT;
         }
@@ -277,10 +306,11 @@ public class AutoLauncher {
             stopFeed();
             note(nowSec, "LAUNCH_END", String.format(Locale.US,
                     "launch=%d;result=%s;shots=%d/%d;confirmed_empty=%b;elapsed_s=%.2f;"
-                            + "waited_for_ball_s=%.2f;unjams=%d;nudges=%d;turret=%s",
+                            + "waited_for_ball_s=%.2f;unjams=%d;nudges=%d;intake_unjams=%d;"
+                            + "intake_jam_unresolved=%b;turret=%s",
                     launchCount, result, sequence.getShots(), maxShots, confirmedEmpty,
                     elapsedSec, loadingSec, sequence.getUnjams(), sequence.getNudges(),
-                    tracker.getState()));
+                    sequence.getIntakeUnjams(), intakeJamUnresolved, tracker.getState()));
             if (launchLog != null) launchLog.endBurst(nowSec, flywheelRpm, actualRpm);
         }
         return result;
@@ -343,7 +373,7 @@ public class AutoLauncher {
         switch (state) {
             case LOADING:
                 robot.setUptakeLoadRpm(loadRpm);
-                intake = sequence.isIntakeReversing() ? LaunchTuning.INTAKE_UNJAM_POWER
+                intake = sequence.isIntakeReversing() ? sequence.getIntakeUnjamPower()
                         : LaunchTuning.LAUNCH_INTAKE_POWER;
                 break;
             case FEEDING:
@@ -423,16 +453,23 @@ public class AutoLauncher {
     /**
      * True if the launch ended with the robot confirmed empty: the beam saw no ball while
      * loading for AUTO_EMPTY_CONFIRM_SEC after the last requested shot (DONE), or for
-     * AUTO_NO_BALL_TIMEOUT_SEC (OUT_OF_BALLS). False after STUCK, TIMEOUT or an abort: balls may
-     * still be in the robot.
+     * AUTO_NO_BALL_TIMEOUT_SEC (OUT_OF_BALLS) with no intake jam-clear pulse during that wait.
+     * False after STUCK, TIMEOUT, an abort, or OUT_OF_BALLS after jam-clear pulses that freed
+     * nothing ({@link #isIntakeJamUnresolved()}): balls may still be in the robot.
      */
     public boolean isConfirmedEmpty() {
         return confirmedEmpty;
     }
 
+    /** The launch ended OUT_OF_BALLS right after intake jam-clear pulses that freed nothing. */
+    public boolean isIntakeJamUnresolved() {
+        return intakeJamUnresolved;
+    }
+
     /** Short summary for telemetry, e.g. "DONE 4/4 empty" or "STUCK 2/4". */
     public String getSummary() {
         return result + " " + getShots() + "/" + maxShots + (confirmedEmpty ? " empty" : "")
+                + (intakeJamUnresolved ? " (intake jam)" : "")
                 + (result == Result.RUNNING && confirmingEmpty ? " (confirming empty)" : "");
     }
 }

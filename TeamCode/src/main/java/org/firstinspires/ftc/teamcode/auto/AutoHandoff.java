@@ -1,4 +1,6 @@
-package org.firstinspires.ftc.teamcode;
+package org.firstinspires.ftc.teamcode.auto;
+
+import org.firstinspires.ftc.teamcode.Constants;
 
 /**
  * Carries the robot's state from the end of autonomous into TeleOp. Static fields live as long as
