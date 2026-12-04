@@ -48,7 +48,9 @@ import java.util.Locale;
  *       (also right at the start if no ball is loaded), unless intake jam-clear pulses fired
  *       during that wait: then a ball is probably still jammed, and it is not confirmed empty;
  *   <li>{@link Result#STUCK}: a ball stayed stuck after all stuck-ball retries;
- *   <li>{@link Result#TIMEOUT}: the time limit given to {@link #start} passed.
+ *   <li>{@link Result#TIMEOUT}: the time limit given to {@link #start} passed (once the
+ *       requested shots are counted, the empty check still gets its full AUTO_EMPTY_CONFIRM_SEC
+ *       plus AUTO_EMPTY_CONFIRM_GRACE_SEC, even past the limit).
  * </ul>
  * When it finishes, the uptake and intake stop; the turret stays where it is and the flywheel
  * keeps its setpoint until {@link #stop}. Spinning the flywheel up earlier (e.g. while driving)
@@ -87,6 +89,13 @@ public class AutoLauncher {
     private double loadingSec;
     /** maxShots reached: now making sure no ball is left (AUTO_EMPTY_CONFIRM_SEC). */
     private boolean confirmingEmpty;
+    /** elapsedSec when confirmingEmpty started. */
+    private double confirmStartSec;
+    /**
+     * Shots already fired by earlier attempts of this launch (a retry): counted toward the
+     * robot's capacity, so the intake jam-clear doesn't take an empty robot for a jam.
+     */
+    private int shotsAlreadyFired;
     /** The launch ended with the robot confirmed empty (DONE after confirming, or OUT_OF_BALLS). */
     private boolean confirmedEmpty;
     /** OUT_OF_BALLS right after intake jam-clear pulses that freed nothing (not empty). */
@@ -142,6 +151,19 @@ public class AutoLauncher {
      */
     public void start(int maxShots, double flywheelRpm, double timeoutSec,
                       TurretDirection direction, int pipeline, double turretStartPosition) {
+        start(maxShots, flywheelRpm, timeoutSec, direction, pipeline, turretStartPosition, 0);
+    }
+
+    /**
+     * A retry of a launch: shotsAlreadyFired shots were fired by the earlier attempts, so with
+     * that many already counted toward Constants.LAUNCH_BALL_CAPACITY the intake jam-clear
+     * doesn't fire on an empty robot (which made a retry end OUT_OF_BALLS "intake jam", never
+     * confirmed empty, 2026-12-03).
+     */
+    public void start(int maxShots, double flywheelRpm, double timeoutSec,
+                      TurretDirection direction, int pipeline, double turretStartPosition,
+                      int shotsAlreadyFired) {
+        this.shotsAlreadyFired = Math.max(0, shotsAlreadyFired);
         this.pipeline = pipeline;
         selectPipeline(); // switch now, so the Limelight is ready by the end of the swing
         this.maxShots = maxShots;
@@ -159,7 +181,9 @@ public class AutoLauncher {
         tracker = new TurretTracker(startPosition, this.direction.servoPosition());
         robot.setTurretPosition(startPosition);
         sequence = new LaunchSequence(robot.isBallAtUptake());
+        sequence.setShotsBeforeBurst(this.shotsAlreadyFired);
         elapsedSec = 0;
+        confirmStartSec = 0;
         aimSec = 0;
         aimed = false;
         loadingSec = 0;
@@ -199,11 +223,11 @@ public class AutoLauncher {
             note(nowSec, "LAUNCH_START", String.format(Locale.US,
                     "launch=%d;direction=%s;pipeline=%d;max_shots=%d;rpm=%.0f;timeout_s=%.1f;"
                             + "swing_s=%.2f;ball_at_beam=%b;aim_timeout_s=%.1f;"
-                            + "no_ball_timeout_s=%.1f",
+                            + "no_ball_timeout_s=%.1f;shots_already_fired=%d",
                     launchCount, direction, pipeline, maxShots, flywheelRpm, timeoutSec,
                     swingSec,
                     robot.isBallAtUptake(), Constants.AUTO_AIM_TIMEOUT_SEC,
-                    Constants.AUTO_NO_BALL_TIMEOUT_SEC));
+                    Constants.AUTO_NO_BALL_TIMEOUT_SEC, shotsAlreadyFired));
         }
 
         // ---- Turret: swing to the start direction, then track ----
@@ -276,6 +300,7 @@ public class AutoLauncher {
         // counted as one). Keep loading; any ball that still turns up is launched too.
         if (!confirmingEmpty && sequence.getShots() >= maxShots) {
             confirmingEmpty = true;
+            confirmStartSec = elapsedSec;
             note(nowSec, "CONFIRM_EMPTY", String.format(Locale.US,
                     "shots=%d/%d;confirm_s=%.2f", sequence.getShots(), maxShots,
                     Constants.AUTO_EMPTY_CONFIRM_SEC));
@@ -293,7 +318,7 @@ public class AutoLauncher {
             // the possession guard skips collecting.
             intakeJamUnresolved = sequence.getIntakeUnjamsThisBall() > 0;
             confirmedEmpty = !intakeJamUnresolved;
-        } else if (elapsedSec > timeoutSec) {
+        } else if (elapsedSec > timeoutSec && elapsedSec > confirmDeadlineSec()) {
             result = Result.TIMEOUT;
         }
 
@@ -314,6 +339,20 @@ public class AutoLauncher {
             if (launchLog != null) launchLog.endBurst(nowSec, flywheelRpm, actualRpm);
         }
         return result;
+    }
+
+    /**
+     * Elapsed time (s) the empty check may run to even past timeoutSec: once all the requested
+     * shots are counted, the AUTO_EMPTY_CONFIRM_SEC check gets its full time (plus
+     * AUTO_EMPTY_CONFIRM_GRACE_SEC) instead of being cut off by the launch timeout (2026-12-03:
+     * two launches fired 4/4 about 8.4 s in and ended TIMEOUT, not confirmed empty, so the
+     * possession guard skipped flower 2). -Infinity while not confirming (no extension).
+     */
+    private double confirmDeadlineSec() {
+        return confirmingEmpty
+                ? confirmStartSec + Constants.AUTO_EMPTY_CONFIRM_SEC
+                + Constants.AUTO_EMPTY_CONFIRM_GRACE_SEC
+                : Double.NEGATIVE_INFINITY;
     }
 
     /** Switches the Limelight to this launch's pipeline (or the alliance default). */

@@ -1548,7 +1548,7 @@ the routine that will run, the Limelight pipelines and the park timeout.
 | Switches | Routine |
 | --- | --- |
 | Blue Scoring, Red Audience | **PRIMARY** — launch preloads, collect flower 1, launch, collect flower 2, launch, park (the wedge goes up only once the robot is moving away on the park path) |
-| Blue Audience, Red Scoring | **SECONDARY** — wait for a Limelight target (flywheel off), launch preloads; pull forward, wedge down, turret to reverse; collect flower 2 with the turret tracking the same goal; launch; park (the wedge goes up only once the robot is moving away on the park path) |
+| Blue Audience, Red Scoring | **SECONDARY** — wait for a Limelight target (flywheel off), launch preloads; pull forward, turret to reverse; turn around at flower 2 staging, then wedge down; collect flower 2 with the turret tracking the same goal; launch; park (the wedge goes up only once the robot is moving away on the park path) |
 
 **INIT controls (gamepad 1):**
 - D-pad up / down: park timeout ± 1 s (default 26 s, range 5–29 s).

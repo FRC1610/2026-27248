@@ -253,6 +253,12 @@ public final class Constants {
      */
     public static final double AUTO_EMPTY_CONFIRM_SEC = 1.0;
     /**
+     * Once the requested shots are counted, the empty check may run past the launch timeout by
+     * up to AUTO_EMPTY_CONFIRM_SEC + this (s), so a late last shot still gets a full check
+     * instead of ending TIMEOUT (not confirmed empty). Loop time margin.
+     */
+    public static final double AUTO_EMPTY_CONFIRM_GRACE_SEC = 0.25;
+    /**
      * FullAuto IMU backup: the IMU-based heading is written back into Pedro's pose only when it
      * differs from Pedro's (Pinpoint) heading by at least this much (deg), i.e. a Pinpoint reset,
      * not IMU lag during a fast turn. Smaller disagreements still switch the turret assist and
