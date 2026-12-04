@@ -129,6 +129,11 @@ public class FullAuto extends LinearOpMode {
      */
     private static final double AUTO_PARK_WEDGE_UP_DELAY_MS = 250;
     private static final double INTAKE_DWELL_MS = 1_000;
+    /**
+     * SECONDARY: the robot turns around on the way to flower 2 staging; the wedge only drops once
+     * the heading is within this many degrees of the staging pose's (or after the 2 s timeout).
+     */
+    private static final double SECONDARY_STAGING_HEADING_TOL_DEG = 10.0;
 
     private final RobotHardware robot = new RobotHardware();
     private Follower follower;
@@ -258,9 +263,10 @@ public class FullAuto extends LinearOpMode {
      * target on the alliance pipeline, then spin up and launch the preloaded balls (turret
      * FORWARD). Then:
      * <ol>
-     *   <li>secondaryStarttoPullForwardRotate; on arrival, flower wedge down and turret to
-     *       REVERSE (only if launch 1 confirmed the robot empty, for the wedge).
-     *   <li>secondaryFlower2Staging (turns to face away from the goal).
+     *   <li>secondaryStarttoPullForwardRotate; on arrival, turret to REVERSE.
+     *   <li>secondaryFlower2Staging (turns to face away from the goal); once there and turned
+     *       (SECONDARY_STAGING_HEADING_TOL_DEG, 2 s timeout), flower wedge down (only if launch 1
+     *       confirmed the robot empty).
      *   <li>secondaryFlower2Intake with the intake on and the turret tracking the start-side
      *       goal (still the start-side pipeline).
      *   <li>Launch 2 at the same goal, from where tracking has the turret, with the start-side
@@ -342,16 +348,19 @@ public class FullAuto extends LinearOpMode {
         return sequential(
                 launch(SHOTS, TurretDirection.FORWARD), // launch 1: the preloads, flywheel stays on
 
-                // pull forward; there, flower wedge down and turret to REVERSE
+                // pull forward; there, turret to REVERSE
                 instant(() -> secondaryDriving = true),
                 follow(follower, secondaryStarttoPullForwardRotate()),
                 waitForArrival(secondaryStarttoPullForwardRotate, 1.5, 2.0),
                 instant(() -> turretHoldPosition = TurretDirection.REVERSE.servoPosition()),
-                collectWedgeDown(),
 
-                // flower 2 staging, then into flower 2 with the intake on and the turret
-                // tracking the start-side goal
+                // flower 2 staging (the robot turns around here); once there and facing the
+                // flower, flower wedge down (only if launch 1 confirmed the robot empty), then
+                // into flower 2 with the intake on and the turret tracking the start-side goal
                 follow(follower, secondaryFlower2Staging()),
+                waitForArrivalAndHeading(secondaryFlower2Staging, 1.5,
+                        SECONDARY_STAGING_HEADING_TOL_DEG, 2.0),
+                collectWedgeDown(),
                 collectIntake(),
                 startTracking(),
                 followIntoFlower(secondaryFlower2Intake(), "flower 2"),
@@ -672,6 +681,21 @@ public class FullAuto extends LinearOpMode {
         );
     }
 
+    /**
+     * Like waitForArrival, but also waits until the heading is within headingToleranceDeg of the
+     * target's (e.g. after a path that turns the robot around). Gives up after timeoutSeconds.
+     */
+    private Command waitForArrivalAndHeading(Pose target, double tolerance,
+                                             double headingToleranceDeg, double timeoutSeconds) {
+        return waitUntilOrTimeout(() -> {
+            Pose current = follower.pose();
+            double headingErrorDeg = Math.abs(Math.toDegrees(
+                    AngleUnit.normalizeRadians(current.heading() - target.heading())));
+            return Math.hypot(current.x() - target.x(), current.y() - target.y()) < tolerance
+                    && headingErrorDeg < headingToleranceDeg;
+        }, timeoutSeconds);
+    }
+
     private Command waitForArrival(Pose target, double tolerance, double timeoutSeconds) {
         return waitUntilOrTimeout(() -> {
             Pose current = follower.pose();
@@ -709,6 +733,9 @@ public class FullAuto extends LinearOpMode {
         // Balls still expected: the robot holds at most `count`, so a retry only needs to find
         // the ones not launched yet; launching those confirms it empty.
         final int[] ballsLeft = new int[1];
+        // Shots fired by this launch's earlier attempts, handed to a retry (AutoLauncher) so its
+        // intake jam-clear doesn't take an empty robot for a jam.
+        final int[] shotsFired = new int[1];
         return sequential(
                 instant(() -> {
                     intakeOn = false; // the launcher runs the intake itself
@@ -719,6 +746,7 @@ public class FullAuto extends LinearOpMode {
                                     launchNumber, direction, here.x(), here.y()));
                     retriesLeft[0] = Constants.AUTO_LAUNCH_EMPTY_RETRIES;
                     ballsLeft[0] = count;
+                    shotsFired[0] = 0;
                     trackingBetweenLaunches = false;
                     launcher.start(count, flywheelSetpointRpm, LAUNCH_TIMEOUT_SEC, direction,
                             launchPipeline(direction, fromTracking),
@@ -736,16 +764,19 @@ public class FullAuto extends LinearOpMode {
                     }
                     retriesLeft[0]--;
                     ballsLeft[0] = Math.max(1, ballsLeft[0] - launcher.getShots());
+                    shotsFired[0] += launcher.getShots();
                     launchLog.note(nowSec, "LAUNCH_RETRY", String.format(Locale.US,
-                                    "launch=%d;previous=%s;reason=%s;max_shots=%d",
+                                    "launch=%d;previous=%s;reason=%s;max_shots=%d;"
+                                            + "shots_already_fired=%d",
                                     launchNumber, launcher.getSummary(),
                                     launcher.isIntakeJamUnresolved() ? "intake jam not cleared"
-                                            : "not confirmed empty", ballsLeft[0]),
+                                            : "not confirmed empty", ballsLeft[0], shotsFired[0]),
                             flywheelSetpointRpm, robot.getFlywheelRpm());
                     launcher.start(ballsLeft[0], flywheelSetpointRpm,
                             Constants.AUTO_LAUNCH_RETRY_TIMEOUT_SEC, direction,
                             launchPipeline(direction, fromTracking),
-                            fromTracking ? robot.getTurretPosition() : Double.NaN);
+                            fromTracking ? robot.getTurretPosition() : Double.NaN,
+                            shotsFired[0]);
                     return false;
                 }),
                 instant(() -> {

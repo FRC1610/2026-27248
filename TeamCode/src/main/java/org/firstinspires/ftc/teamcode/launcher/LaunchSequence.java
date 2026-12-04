@@ -99,6 +99,8 @@ public class LaunchSequence {
     private int prestages = 0;
     /** Shots since launch (re)started; limits the intake jam-clear to balls still expected. */
     private int burstShots = 0;
+    /** burstShots starts here on the next launch start (a retry's earlier shots); then 0. */
+    private int shotsBeforeBurst = 0;
     // Intake jam-clear (ball stuck before the beam while loading during a launch).
     private double loadWaitSec = 0;
     private boolean intakeReversing = false;
@@ -115,6 +117,15 @@ public class LaunchSequence {
     /** @param beamBlockedAtStart a ball in the beam at START is staged, not yet pending */
     public LaunchSequence(boolean beamBlockedAtStart) {
         this.beamWasBlocked = beamBlockedAtStart;
+    }
+
+    /**
+     * Shots already fired before the next launch start (auto retry of a launch): they count
+     * toward LAUNCH_BALL_CAPACITY for the intake jam-clear, so it doesn't reverse the intake
+     * for balls that were already launched. Applies to the next launch start only.
+     */
+    public void setShotsBeforeBurst(int shots) {
+        shotsBeforeBurst = Math.max(0, shots);
     }
 
     /**
@@ -251,7 +262,10 @@ public class LaunchSequence {
         }
         boolean launchStarted = launchActive && !wasLaunchActive;
         wasLaunchActive = launchActive;
-        if (launchStarted) burstShots = 0;
+        if (launchStarted) {
+            burstShots = shotsBeforeBurst;
+            shotsBeforeBurst = 0;
+        }
 
         if (!launchActive) {
             // Releasing launch after giving up: start fresh next time.
