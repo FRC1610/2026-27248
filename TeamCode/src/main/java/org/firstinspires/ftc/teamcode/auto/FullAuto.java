@@ -35,6 +35,7 @@ import org.firstinspires.ftc.teamcode.logging.HeadingMonitor;
 import org.firstinspires.ftc.teamcode.launcher.LaunchSequence;
 import org.firstinspires.ftc.teamcode.RobotHardware;
 import org.firstinspires.ftc.teamcode.logging.LaunchLog;
+import org.firstinspires.ftc.teamcode.logging.VisionLog;
 import org.firstinspires.ftc.teamcode.turret.TurretDirection;
 import org.firstinspires.ftc.teamcode.turret.TurretTracker;
 
@@ -218,6 +219,8 @@ public class FullAuto extends LinearOpMode {
     private final HeadingFusion headingFusion = new HeadingFusion();
     private double fusedHeadingRad = Double.NaN;
     /** Heading events to heading_log.csv (shared with Main 2026). */
+    /** VISION / TURRET_CMD rows between launches (VisionLog); launches log their own. */
+    private final VisionLog visionLog = new VisionLog(Constants.AUTO_VISION_LOG_INTERVAL_SEC);
     private final HeadingMonitor headingMonitor = new HeadingMonitor("Full Auto");
 
     /** The follower's start pose: primaryStart or secondaryStart, by mode. */
@@ -1121,18 +1124,38 @@ public class FullAuto extends LinearOpMode {
             robot.selectLimelightPipeline(startSidePipeline);
             robot.refreshLimelightResult();
             LLResult vision = robot.getLatestLimelightResult();
-            if (!TurretTracker.isLimelightReceiving(vision)) {
+            boolean receiving = TurretTracker.isLimelightReceiving(vision);
+            boolean targetVisible = false;
+            if (!receiving) {
                 robot.setTurretPosition(betweenLaunchTracker.limelightLost());
             } else {
-                boolean targetVisible = vision.isValid()
+                targetVisible = vision.isValid()
                         && vision.getPipelineIndex() == robot.getSelectedVisionPipeline()
                         && vision.getStaleness() <= Constants.TURRET_MAX_VISION_AGE_MS;
                 robot.setTurretPosition(betweenLaunchTracker.update(fusedHeadingRad,
                         targetVisible, targetVisible ? vision.getTx() : Double.NaN,
                         vision.getControlHubTimeStampNanos(), 0, dtSec));
             }
+            visionLog.vision(launchLog, nowSec, vision, robot.getSelectedVisionPipeline(),
+                    receiving, targetVisible, robot.getTurretPosition(),
+                    "BETWEEN_" + betweenLaunchTracker.getState(), flywheelSetpointRpm,
+                    flywheelRpm);
         } else {
+            // Command changes only (the servo has no feedback: this is where it was told to go).
+            visionLog.turretCommand(launchLog, nowSec, robot.getTurretPosition(),
+                    turretHoldPosition, "hold", flywheelSetpointRpm, flywheelRpm);
             robot.setTurretPosition(turretHoldPosition);
+            // Not aiming, but log whether the Limelight is returning data and what it sees on
+            // the selected pipeline (target_visible uses the same test as tracking).
+            robot.refreshLimelightResult();
+            LLResult vision = robot.getLatestLimelightResult();
+            boolean receiving = TurretTracker.isLimelightReceiving(vision);
+            boolean targetVisible = receiving && vision.isValid()
+                    && vision.getPipelineIndex() == robot.getSelectedVisionPipeline()
+                    && vision.getStaleness() <= Constants.TURRET_MAX_VISION_AGE_MS;
+            visionLog.vision(launchLog, nowSec, vision, robot.getSelectedVisionPipeline(),
+                    receiving, targetVisible, robot.getTurretPosition(), "HOLD",
+                    flywheelSetpointRpm, flywheelRpm);
         }
 
         boolean ballPresent = robot.isBallAtUptake();

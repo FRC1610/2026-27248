@@ -259,6 +259,11 @@ public final class Constants {
      */
     public static final double AUTO_EMPTY_CONFIRM_GRACE_SEC = 0.25;
     /**
+     * Auto: longest gap (s) between VISION log rows (what the Limelight returned, VisionLog)
+     * while nothing changes; a change in valid / pipeline / target-visible is logged at once.
+     */
+    public static final double AUTO_VISION_LOG_INTERVAL_SEC = 0.1;
+    /**
      * FullAuto IMU backup: the IMU-based heading is written back into Pedro's pose only when it
      * differs from Pedro's (Pinpoint) heading by at least this much (deg), i.e. a Pinpoint reset,
      * not IMU lag during a fast turn. Smaller disagreements still switch the turret assist and
