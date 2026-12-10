@@ -3,6 +3,7 @@ package org.firstinspires.ftc.teamcode.launcher;
 import org.firstinspires.ftc.teamcode.Constants;
 import org.firstinspires.ftc.teamcode.RobotHardware;
 import org.firstinspires.ftc.teamcode.logging.LaunchLog;
+import org.firstinspires.ftc.teamcode.logging.VisionLog;
 import org.firstinspires.ftc.teamcode.turret.TurretDirection;
 import org.firstinspires.ftc.teamcode.turret.TurretTracker;
 import com.qualcomm.hardware.limelightvision.LLResult;
@@ -70,6 +71,8 @@ public class AutoLauncher {
     private final RobotHardware robot;
     /** Optional CSV logging of every loop (null = no log). */
     private final LaunchLog launchLog;
+    /** VISION rows (what the Limelight returned) while aiming; see VisionLog. */
+    private final VisionLog visionLog = new VisionLog(Constants.AUTO_VISION_LOG_INTERVAL_SEC);
 
     private LaunchSequence sequence;
     private TurretTracker tracker;
@@ -234,20 +237,31 @@ public class AutoLauncher {
         boolean swingDone = elapsedSec >= swingSec;
         if (!swingDone) {
             robot.setTurretPosition(startPosition);
+            // Vision isn't used during the swing, but log what the Limelight returns anyway.
+            robot.refreshLimelightResult();
+            LLResult vision = robot.getLatestLimelightResult();
+            visionLog.vision(launchLog, nowSec, vision, robot.getSelectedVisionPipeline(),
+                    TurretTracker.isLimelightReceiving(vision), false,
+                    robot.getTurretPosition(), "SWINGING", flywheelRpm, actualRpm);
         } else {
             selectPipeline();
             robot.refreshLimelightResult();
             LLResult vision = robot.getLatestLimelightResult();
-            if (!TurretTracker.isLimelightReceiving(vision)) {
+            boolean receiving = TurretTracker.isLimelightReceiving(vision);
+            boolean targetVisible = false;
+            if (!receiving) {
                 robot.setTurretPosition(tracker.limelightLost());
             } else {
-                boolean targetVisible = vision.isValid()
+                targetVisible = vision.isValid()
                         && vision.getPipelineIndex() == robot.getSelectedVisionPipeline()
                         && vision.getStaleness() <= Constants.TURRET_MAX_VISION_AGE_MS;
                 robot.setTurretPosition(tracker.update(headingRad, targetVisible,
                         targetVisible ? vision.getTx() : Double.NaN,
                         vision.getControlHubTimeStampNanos(), 0, dtSec));
             }
+            visionLog.vision(launchLog, nowSec, vision, robot.getSelectedVisionPipeline(),
+                    receiving, targetVisible, robot.getTurretPosition(),
+                    String.valueOf(tracker.getState()), flywheelRpm, actualRpm);
             if (!swingLogged) {
                 swingLogged = true;
                 note(nowSec, "SWING_DONE", String.format(Locale.US, "elapsed_s=%.2f",
