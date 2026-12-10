@@ -218,9 +218,9 @@ public class FullAuto extends LinearOpMode {
      */
     private final HeadingFusion headingFusion = new HeadingFusion();
     private double fusedHeadingRad = Double.NaN;
-    /** Heading events to heading_log.csv (shared with Main 2026). */
     /** VISION / TURRET_CMD rows between launches (VisionLog); launches log their own. */
     private final VisionLog visionLog = new VisionLog(Constants.AUTO_VISION_LOG_INTERVAL_SEC);
+    /** Heading events to heading_log.csv (shared with Main 2026). */
     private final HeadingMonitor headingMonitor = new HeadingMonitor("Full Auto");
 
     /** The follower's start pose: primaryStart or secondaryStart, by mode. */

@@ -1462,6 +1462,7 @@ Deploy from Android Studio (Run ▶ with the Control Hub connected over USB or W
 | `lights/RobotLights.java`, `lights/LightsResetOnStop.java` | goBILDA Prism LED status lights; idle color after every OpMode |
 | `Prism/` | goBILDA Prism driver, animations and `GoBildaPrismConfigurator` OpMode |
 | `auto/FullAuto.java` | **Full Auto** — competition autonomous (PRIMARY / SECONDARY) |
+| `auto/Primary2.java` | **Primary2** — Full Auto with a different PRIMARY routine (back to the start, launch only if goal 1 is seen); SECONDARY is the same |
 | `auto/LaunchFourAuto.java` | **Launch 4 (no drive)** — launch the preloads only |
 | `testing/` | Bench / setup OpModes: `*Test.java`, `LauncherTuning`, `PrismLightSetup` |
 | `pedro/` | Pedro Pathing constants and tuning OpModes |
@@ -1573,6 +1574,18 @@ the routine that will run, the Limelight pipelines and the park timeout.
 - **Park paths:** cut off after 5 s (8 s for the hive-check park from the start, `AUTO_PARK_*FOLLOW_TIMEOUT_MS`), then the robot holds where it is, so it doesn't keep pushing against a partner. Logged as `PARK_PATH_END`.
 - **SECONDARY start:** adds a 180° heading offset, used through TeleOp too, so leave the switches as set.
 - **Handoff to TeleOp:** heading, turret position and wedge UP/DOWN are passed to Main 2026 (valid for 120 s). Main 2026 is preselected after Full Auto.
+- **Vision logging:** `VISION` rows record what the Limelight returned (receiving, valid, result vs selected pipeline, tags, tx, age, whether it counted as a target) and the turret command and state, every 0.1 s (`AUTO_VISION_LOG_INTERVAL_SEC`) and at once on any change, during launches and between them. `TURRET_CMD` rows record hold-command changes (the servo has no feedback, so this is the command).
+
+## Autonomous — Primary2
+
+A separate OpMode, **Primary2** (file `auto/Primary2.java`, a copy of Full Auto). SECONDARY, the INIT controls, the park timeout and the automations above are the same as Full Auto. Only PRIMARY differs:
+1. Launch the preloads (turret forward).
+2. Collect flower 1, as in Full Auto.
+3. Drive back to the start, (82.75, 130.75) at −90°. The wedge goes up 0.25 s after leaving the flower; the intake stops once the robot is there and within 10° of the start heading (3 s limit).
+4. Hive check: wait for the Limelight to see goal 1 on the start-side pipeline, until 22 s into auto (`HIVE_CHECK_UNTIL_SEC`). Seen: launch the flower 1 balls. Not seen: park with them.
+5. Park at a fixed pose, (131.35, 46.21) at −90°. The INIT park left/right choice only applies to SECONDARY here; the park-timeout failsafe also drives to this pose.
+
+Poses: `auto-paths/Primary-Auto-Path-Check-Tipped-Park.pp.json`. Logged as `PRIMARY_WAIT_TARGET`, then `PRIMARY_TARGET_SEEN` or `PRIMARY_TARGET_NOT_SEEN`.
 
 ## TeleOp automations
 - **Launch sequence (hold A):**
@@ -1607,6 +1620,7 @@ robot-relative, counter-clockwise positive, 0 = forward.
 | `shots_<time>.csv` | Main 2026 | One row per detected shot: timing, flywheel RPM, tuning values and the aim at the shot |
 | `launch_events_<time>.csv` | Main 2026 | One row per event: launch-sequence steps, Panels changes, operator actions |
 | `shots_fullauto_<time>.csv`, `launch_events_fullauto_<time>.csv` | Full Auto | Same format; events also cover the auto steps (aim columns are blank) |
+| `shots_primary2_<time>.csv`, `launch_events_primary2_<time>.csv` | Primary2 | Same as Full Auto |
 | `shots_auto_<time>.csv`, `launch_events_auto_<time>.csv` | Launch Four Auto | Same format |
 | `heading_log.csv` | All OpModes (appended) | Heading events: start/end, auto handoff, resets, Pinpoint dropouts |
 | `launcher_<time>.csv` | Launcher Tuning | One row per loop of the flywheel tuning OpMode |
@@ -1708,7 +1722,7 @@ Columns: `t_s`, `event`, `burst`, `ball` (shots so far in the burst), `state` (l
 | `EMERGENCY` | Operator: emergency FWD (GP2 RB), REV (GP2 LB) or off |
 | `SPEED` | Driver: full/slow drive speed (GP1 left stick button) |
 | `HEADING_RESET` | Driver: heading reset (GP1 START), with the heading before |
-| Auto only | `AUTO_MODE`, `LAUNCH_START`, `SWING_DONE`, `TURRET`, `AIMED`, `WAIT_NEXT_BALL`, `NEXT_BALL`, `LAUNCH_END`, `LAUNCH_ABORT`, `LAUNCH_RETRY`, `POSSESSION_GUARD`, `CONFIRM_EMPTY`, `COLLECT_SKIPPED`, `FLOWER_INTAKE_END`, `SECONDARY_WAIT_TARGET`, `SECONDARY_TARGET_SEEN`, `TRACKING_START`, `PARK_WAIT`, `PARK_PATH_END`, `HIVE_CHECK_START`, `HIVE_CHECK_END`, `FAILSAFE` |
+| Auto only | `AUTO_MODE`, `LAUNCH_START`, `SWING_DONE`, `TURRET`, `AIMED`, `WAIT_NEXT_BALL`, `NEXT_BALL`, `LAUNCH_END`, `LAUNCH_ABORT`, `LAUNCH_RETRY`, `POSSESSION_GUARD`, `CONFIRM_EMPTY`, `COLLECT_SKIPPED`, `FLOWER_INTAKE_END`, `SECONDARY_WAIT_TARGET`, `SECONDARY_TARGET_SEEN`, `PRIMARY_WAIT_TARGET`, `PRIMARY_TARGET_SEEN`, `PRIMARY_TARGET_NOT_SEEN` (Primary2), `VISION`, `TURRET_CMD`, `TRACKING_START`, `PARK_WAIT`, `PARK_PATH_END`, `HIVE_CHECK_START`, `HIVE_CHECK_END`, `FAILSAFE` |
 
 ### `heading_log.csv`
 

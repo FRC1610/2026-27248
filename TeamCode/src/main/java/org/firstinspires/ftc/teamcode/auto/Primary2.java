@@ -224,9 +224,9 @@ public class Primary2 extends LinearOpMode {
      */
     private final HeadingFusion headingFusion = new HeadingFusion();
     private double fusedHeadingRad = Double.NaN;
-    /** Heading events to heading_log.csv (shared with Main 2026). */
     /** VISION / TURRET_CMD rows between launches (VisionLog); launches log their own. */
     private final VisionLog visionLog = new VisionLog(Constants.AUTO_VISION_LOG_INTERVAL_SEC);
+    /** Heading events to heading_log.csv (shared with Main 2026). */
     private final HeadingMonitor headingMonitor = new HeadingMonitor("Primary2");
 
     /** The follower's start pose: primaryStart or secondaryStart, by mode. */
@@ -1132,7 +1132,7 @@ public class Primary2 extends LinearOpMode {
         primary2Flower1StagingtoFlower2Control1 = pose(128.6581, 80.7447, 0, red);
     }
 
-        public Path secondaryStarttoPullForwardRotate() {
+    public Path secondaryStarttoPullForwardRotate() {
         return Paths.line(secondaryStart, secondaryStarttoPullForwardRotate)
                 .linear(secondaryStart, secondaryStarttoPullForwardRotate);
     }
@@ -1160,7 +1160,7 @@ public class Primary2 extends LinearOpMode {
                 .linear(secondaryFlower2toParkRightStart, secondaryFlower2toParkRight);
     }
 
-        /**
+    /**
      * Per-path Foresight overrides for driving into a flower (applied while the path runs,
      * reverted after). The flower / wall can stop the robot short of the end pose; with the
      * defaults (parametric T 0.025) the path then never reaches its parametric end, so its
