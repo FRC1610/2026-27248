@@ -607,4 +607,40 @@ public final class Constants {
     public static final double LOTM_DISTANCE_HOLD_SEC = 1.0;
     /** No compensation closer than this (in): the bearing math blows up near the goal. */
     public static final double LOTM_MIN_DISTANCE_IN = 12.0;
+
+    // ---- Field position and odometry turret aim (FieldPose, FieldAim, TurretTracker) ----
+    // Pedro field coordinates (in): blue values; red is the point mirror (144 - x, 144 - y,
+    // heading + 180), the same as the auto poses.
+    /**
+     * true = while tracking, the turret aims at the goal from the robot's field position
+     * (odometry), and the Limelight corrects what's left; it never waits for a target. false =
+     * Limelight-only tracking as before (and the all-tags alliance pipeline in TeleOp).
+     */
+    public static final boolean TURRET_ODOMETRY_AIM_ENABLED = true;
+    /** Start poses (blue): PRIMARY = Blue Scoring / Red Audience, SECONDARY = the others. */
+    public static final double PRIMARY_START_X = 83.2372;
+    public static final double PRIMARY_START_Y = 132.5093;
+    public static final double PRIMARY_START_HEADING_DEG = -90.0;
+    public static final double SECONDARY_START_X = 82.5;
+    public static final double SECONDARY_START_Y = 9.0;
+    public static final double SECONDARY_START_HEADING_DEG = 90.0;
+    /**
+     * Field midline (y, in). The robot aims at its alliance's goal on the half it is in, and
+     * switches goals when it crosses the line.
+     */
+    public static final double FIELD_MIDLINE_Y_IN = 72.0;
+    /** The goal only switches once the robot is this far (in) past the midline. */
+    public static final double FIELD_MIDLINE_HYSTERESIS_IN = 6.0;
+    /**
+     * Blue goal aim points (in): the ends of the blue hive (auto-paths field shapes). Upper =
+     * the end facing the upper half, lower = the end facing the lower half. Red's goals are
+     * their mirror: red upper-half goal (48.8, 94.0), red lower-half goal (48.8, 52.6).
+     */
+    public static final double BLUE_GOAL_UPPER_X = 95.2;
+    public static final double BLUE_GOAL_UPPER_Y = 91.4;
+    public static final double BLUE_GOAL_LOWER_X = 95.2;
+    public static final double BLUE_GOAL_LOWER_Y = 50.0;
+    /** Turret rotation center relative to the robot center (in): forward, left. Assumed 0. */
+    public static final double TURRET_CENTER_FORWARD_IN = 0.0;
+    public static final double TURRET_CENTER_LEFT_IN = 0.0;
 }

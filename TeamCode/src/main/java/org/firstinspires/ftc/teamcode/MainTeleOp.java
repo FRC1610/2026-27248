@@ -21,6 +21,7 @@ import org.firstinspires.ftc.teamcode.logging.LaunchLog;
 import org.firstinspires.ftc.teamcode.launcher.LaunchSequence;
 import org.firstinspires.ftc.teamcode.launcher.LaunchTuning;
 import org.firstinspires.ftc.teamcode.lights.RobotLights;
+import org.firstinspires.ftc.teamcode.turret.FieldAim;
 import org.firstinspires.ftc.teamcode.turret.TurretTracker;
 
 import java.io.BufferedWriter;
@@ -165,7 +166,9 @@ public class MainTeleOp extends LinearOpMode {
                         + "battery_v,heading_source,pinpoint_ok,pinpoint_deg,imu_deg,"
                         + "drive_heading_deg,vel_fwd_ips,vel_left_ips,goal_dist_in,"
                         + "turret_state,turret_goal_deg,turret_lead_deg,turret_cmd_deg,"
-                        + "x_in,y_in,target_visible,tx_deg,ll_age_ms,search_locked\n");
+                        + "x_in,y_in,target_visible,tx_deg,ll_age_ms,search_locked,"
+                        + "field_x_in,field_y_in,field_heading_deg,field_tracking,aim_goal,"
+                        + "odom_bearing_deg,odom_bias_deg,odom_dist_in,ll_pipeline\n");
                 logPath = file.getAbsolutePath();
             } catch (IOException e) {
                 log = null;
@@ -193,6 +196,30 @@ public class MainTeleOp extends LinearOpMode {
                     "alliance=" + (robot.isRedAlliance() ? "RED" : "BLUE")
                             + ";from_auto=" + handoffHeading);
             double lastFusedHeading = Double.NaN;
+
+            // Field position for odometry turret aim (TURRET_ODOMETRY_AIM_ENABLED): autonomous's
+            // final pose if it handed one over, otherwise the start pose for the alliance and
+            // start switches. TeleOp's heading is 0 at the start orientation (the handoff heading
+            // is relative to the start pose), so field heading = start heading + heading.
+            FieldPose fieldPose = new FieldPose();
+            FieldAim fieldAim = new FieldAim(robot.isRedAlliance());
+            double[] startPose = FieldAim.startPose(robot.isRedAlliance(),
+                    robot.isSecondaryStart());
+            double fieldHeadingOffsetRad = startPose[2];
+            boolean fieldPoseFromAuto = handoff != null && handoff.hasFieldPose();
+            if (fieldPoseFromAuto) {
+                fieldPose.reset(handoff.fieldX, handoff.fieldY);
+                if (handoffHeading) {
+                    fieldHeadingOffsetRad = handoff.fieldHeadingRad - handoff.pinpointHeadingRad;
+                }
+            } else {
+                fieldPose.reset(startPose[0], startPose[1]);
+            }
+            launchLog.note(0, "FIELD_POSE_START", String.format(Locale.US,
+                    "source=%s;x=%.1f;y=%.1f;start_heading_deg=%.1f;odometry_aim=%b",
+                    fieldPoseFromAuto ? "AUTO" : "START_POSE", fieldPose.getX(),
+                    fieldPose.getY(), Math.toDegrees(fieldHeadingOffsetRad),
+                    Constants.TURRET_ODOMETRY_AIM_ENABLED), 0, 0);
             // Last realign write to the Pinpoint, until its read-back is logged.
             double realignWrittenRad = Double.NaN;
             double realignImuRad = Double.NaN;
@@ -205,6 +232,8 @@ public class MainTeleOp extends LinearOpMode {
                 double nowSec = loopTimer.seconds();
                 double dtSec = nowSec - lastLoopSec;
                 lastLoopSec = nowSec;
+                // All of the alliance's tags, also with odometry aim: at the Limelight's mounting
+                // angle only one goal's tags are in view from a shooting position.
                 robot.selectAllianceLimelightPipeline();
                 robot.refreshLimelightResult();
                 boolean pinpointRead = robot.updatePinpoint();
@@ -291,6 +320,27 @@ public class MainTeleOp extends LinearOpMode {
                 boolean headingValid = !Double.isNaN(fusedHeading);
                 double heading = headingValid
                         ? fusedHeading + robot.getHeadingOffsetRadians() : Double.NaN;
+
+                // Field position (FieldPose) and the goal for the robot's half (FieldAim).
+                double fieldHeadingRad = headingValid
+                        ? fusedHeading + fieldHeadingOffsetRad : Double.NaN;
+                fieldPose.update(pinpointOk, pose.getX(DistanceUnit.INCH),
+                        pose.getY(DistanceUnit.INCH), pinpointHeading, fieldHeadingRad, dtSec);
+                if (Constants.TURRET_ODOMETRY_AIM_ENABLED) {
+                    fieldAim.update(fieldPose.getX(), fieldPose.getY(),
+                            fieldPose.getHeadingRad());
+                }
+                boolean odometryAim = Constants.TURRET_ODOMETRY_AIM_ENABLED && fieldAim.isValid();
+                if (fieldAim.isSwitchedThisLoop()) {
+                    operatorEvents.add(new String[]{"GOAL_SWITCH", String.format(Locale.US,
+                            "goal=%s;x=%.1f;y=%.1f", fieldAim.getGoalName(),
+                            fieldPose.getX(), fieldPose.getY())});
+                }
+                if (fieldPose.isGlitchThisLoop()) {
+                    operatorEvents.add(new String[]{"FIELD_POSE_GLITCH", String.format(Locale.US,
+                            "pinpoint jump skipped;glitches=%d;x=%.1f;y=%.1f",
+                            fieldPose.getGlitches(), fieldPose.getX(), fieldPose.getY())});
+                }
                 robot.fieldCentricDrive(gamepad1.left_stick_x, -gamepad1.left_stick_y,
                         gamepad1.right_stick_x, headingValid ? heading : 0, speed);
                 if (headingSource == HeadingFusion.Source.IMU) {
@@ -357,21 +407,31 @@ public class MainTeleOp extends LinearOpMode {
                 // updated every loop so the velocity is current when aiming starts.
                 double goalDistanceIn = RobotHardware.getTargetDistanceInches(vision,
                         robot.getSelectedVisionPipeline());
+                // The Limelight's distance when it has one (needs 3D), else odometry's.
+                double lotmDistanceIn = Double.isFinite(goalDistanceIn) ? goalDistanceIn
+                        : odometryAim ? fieldAim.getDistanceIn() : Double.NaN;
                 launchOnTheMove.update(pinpointOk, pose.getX(DistanceUnit.INCH),
-                        pose.getY(DistanceUnit.INCH), pinpointHeading, goalDistanceIn, dtSec);
+                        pose.getY(DistanceUnit.INCH), pinpointHeading, lotmDistanceIn, dtSec);
                 turretTracker.setTranslation(launchOnTheMove.getForwardIps(),
                         launchOnTheMove.getLeftIps(), launchOnTheMove.getDistanceIn());
                 boolean targetVisible = vision != null && vision.isValid()
                         && vision.getPipelineIndex() == robot.getSelectedVisionPipeline()
                         && vision.getStaleness() <= Constants.TURRET_MAX_VISION_AGE_MS;
                 double txDeg = targetVisible ? vision.getTx() : Double.NaN;
-                if (turretAiming && !TurretTracker.isLimelightReceiving(vision)) {
+                // Odometry aim: the turret aims from the field position every loop (it never
+                // waits for a target), and the Limelight corrects it when it sees the goal.
+                turretTracker.setFieldAim(odometryAim,
+                        odometryAim ? fieldAim.getBearingDeg() : Double.NaN,
+                        odometryAim ? fieldAim.getGoalId() : -1);
+                if (turretAiming && !TurretTracker.isLimelightReceiving(vision)
+                        && !odometryAim) {
                     robot.setTurretPosition(turretTracker.limelightLost());
                 } else if (turretAiming) {
                     double turretPosition = turretTracker.update(
                             headingValid ? heading : Double.NaN,
                             targetVisible, txDeg,
-                            vision.getControlHubTimeStampNanos(), // new frame detection
+                            vision != null ? vision.getControlHubTimeStampNanos()
+                                    : Long.MIN_VALUE, // new frame detection
                             0, // no always-on manual override
                             -gamepad2.left_stick_x, // stick right = clockwise; locks out on target
                             dtSec);
@@ -581,10 +641,18 @@ public class MainTeleOp extends LinearOpMode {
                                 turretAiming ? turretTracker.getState() : "OFF",
                                 turretTracker.getAimAngleDeg(), turretTracker.getLeadDeg(),
                                 turretTracker.getCommandedAngleDeg())
-                                + String.format(Locale.US, ",%.1f,%.1f,%d,%.2f,%s,%d\n",
+                                + String.format(Locale.US, ",%.1f,%.1f,%d,%.2f,%s,%d",
                                 xIn, yIn, targetVisible ? 1 : 0, txDeg,
                                 vision != null ? String.valueOf(vision.getStaleness()) : "",
-                                turretAiming && turretTracker.isSearchLocked() ? 1 : 0));
+                                turretAiming && turretTracker.isSearchLocked() ? 1 : 0)
+                                + String.format(Locale.US,
+                                ",%.1f,%.1f,%.1f,%d,%s,%.1f,%.1f,%.1f,%d\n",
+                                fieldPose.getX(), fieldPose.getY(),
+                                Double.isFinite(fieldHeadingRad) ? AngleUnit.normalizeDegrees(
+                                        Math.toDegrees(fieldHeadingRad)) : Double.NaN,
+                                fieldPose.isTracking() ? 1 : 0, fieldAim.getGoalName(),
+                                fieldAim.getBearingDeg(), turretTracker.getFieldBiasDeg(),
+                                fieldAim.getDistanceIn(), robot.getSelectedVisionPipeline()));
                         if (nowSec - lastFlushSec > 1.0) {
                             log.flush();
                             lastFlushSec = nowSec;
@@ -633,6 +701,12 @@ public class MainTeleOp extends LinearOpMode {
                 telemetry.addData("Target dist (in)", Double.isNaN(targetDistanceIn)
                         ? "no target" : String.format(Locale.US, "%.1f", targetDistanceIn));
                 telemetry.addData("Tracking", turretAiming ? "ON" : "OFF");
+                telemetry.addData("Aim", odometryAim
+                        ? String.format(Locale.US, "ODOMETRY %s goal, %.0f in (Limelight corrects)",
+                        fieldAim.getGoalName(), fieldAim.getDistanceIn())
+                        : "Limelight only");
+                telemetry.addData("Field pos", "%.0f, %.0f%s", fieldPose.getX(), fieldPose.getY(),
+                        fieldPose.isTracking() ? "" : " (holding: Pinpoint not ready)");
                 if (turretAiming) {
                     telemetry.addData("Turret search (GP2 LS)",
                             turretTracker.isSearchLocked() ? "LOCKED (target)" : "available");
@@ -709,6 +783,16 @@ public class MainTeleOp extends LinearOpMode {
                 panels.addData("Turret search locked", turretTracker.isSearchLocked());
                 panels.addData("Turret angle cmd (deg)", turretTracker.getCommandedAngleDeg());
                 panels.addData("LOTM lead (deg)", turretTracker.getLeadDeg());
+                panels.addData("Field X (in)", fieldPose.getX());
+                panels.addData("Field Y (in)", fieldPose.getY());
+                panels.addData("Field heading (deg)", Double.isFinite(fieldHeadingRad)
+                        ? AngleUnit.normalizeDegrees(Math.toDegrees(fieldHeadingRad)) : Double.NaN);
+                panels.addData("Field pose tracking", fieldPose.isTracking() ? 1.0 : 0.0);
+                panels.addData("Field pose glitches", fieldPose.getGlitches());
+                panels.addData("Aim goal", fieldAim.getGoalName());
+                panels.addData("Odometry bearing (deg)", fieldAim.getBearingDeg());
+                panels.addData("Odometry bias (deg)", turretTracker.getFieldBiasDeg());
+                panels.addData("Odometry goal distance (in)", fieldAim.getDistanceIn());
                 panels.addData("LOTM velocity fwd/left (in/s)", String.format(Locale.US,
                         "%.0f / %.0f", launchOnTheMove.getForwardIps(),
                         launchOnTheMove.getLeftIps()));

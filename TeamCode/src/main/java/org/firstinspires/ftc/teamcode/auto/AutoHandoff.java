@@ -25,13 +25,29 @@ public final class AutoHandoff {
         public final boolean flowerWedgeUp;
         /** Seconds since autonomous ended. */
         public final double ageSec;
+        /**
+         * Field pose (Pedro field coordinates: in, in, rad) at the end of autonomous; NaN if the
+         * auto didn't track it (then TeleOp assumes the start pose).
+         */
+        public final double fieldX;
+        public final double fieldY;
+        public final double fieldHeadingRad;
 
         State(double pinpointHeadingRad, double turretPosition, boolean flowerWedgeUp,
-              double ageSec) {
+              double ageSec, double fieldX, double fieldY, double fieldHeadingRad) {
             this.pinpointHeadingRad = pinpointHeadingRad;
             this.turretPosition = turretPosition;
             this.flowerWedgeUp = flowerWedgeUp;
             this.ageSec = ageSec;
+            this.fieldX = fieldX;
+            this.fieldY = fieldY;
+            this.fieldHeadingRad = fieldHeadingRad;
+        }
+
+        /** The field position was handed over. */
+        public boolean hasFieldPose() {
+            return Double.isFinite(fieldX) && Double.isFinite(fieldY)
+                    && Double.isFinite(fieldHeadingRad);
         }
     }
 
@@ -39,11 +55,29 @@ public final class AutoHandoff {
     private static double pinpointHeadingRad = Double.NaN;
     private static double turretPosition = Double.NaN;
     private static boolean flowerWedgeUp = true;
+    private static double fieldX = Double.NaN;
+    private static double fieldY = Double.NaN;
+    private static double fieldHeadingRad = Double.NaN;
     private static long savedNanos = 0;
     private static String lastTakeStatus = "NOT_TAKEN";
 
-    /** Call when autonomous ends (also when stopped early). */
+    /** Call when autonomous ends (also when stopped early), without a field pose. */
     public static synchronized void save(double headingRad, double turret, boolean wedgeUp) {
+        save(headingRad, turret, wedgeUp, Double.NaN, Double.NaN, Double.NaN);
+    }
+
+    /**
+     * Call when autonomous ends (also when stopped early).
+     *
+     * @param x             field X (in, Pedro coordinates), NaN if unknown
+     * @param y             field Y (in)
+     * @param fieldHeading  field heading (rad)
+     */
+    public static synchronized void save(double headingRad, double turret, boolean wedgeUp,
+                                         double x, double y, double fieldHeading) {
+        fieldX = x;
+        fieldY = y;
+        fieldHeadingRad = fieldHeading;
         pinpointHeadingRad = headingRad;
         turretPosition = turret;
         flowerWedgeUp = wedgeUp;
@@ -68,7 +102,8 @@ public final class AutoHandoff {
             return null;
         }
         lastTakeStatus = "HANDOFF_TAKEN";
-        return new State(pinpointHeadingRad, turretPosition, flowerWedgeUp, ageSec);
+        return new State(pinpointHeadingRad, turretPosition, flowerWedgeUp, ageSec, fieldX,
+                fieldY, fieldHeadingRad);
     }
 
     /**

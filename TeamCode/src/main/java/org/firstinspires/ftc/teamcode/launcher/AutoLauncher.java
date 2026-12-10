@@ -4,6 +4,7 @@ import org.firstinspires.ftc.teamcode.Constants;
 import org.firstinspires.ftc.teamcode.RobotHardware;
 import org.firstinspires.ftc.teamcode.logging.LaunchLog;
 import org.firstinspires.ftc.teamcode.logging.VisionLog;
+import org.firstinspires.ftc.teamcode.turret.FieldAim;
 import org.firstinspires.ftc.teamcode.turret.TurretDirection;
 import org.firstinspires.ftc.teamcode.turret.TurretTracker;
 import com.qualcomm.hardware.limelightvision.LLResult;
@@ -87,6 +88,16 @@ public class AutoLauncher {
     private double timeoutSec;
     private double elapsedSec;
     private double swingSec;
+    /**
+     * Odometry aim (Constants.TURRET_ODOMETRY_AIM_ENABLED): the robot's field pose from
+     * {@link #setFieldPose}, NaN until given. Picks the goal for the robot's half of the field.
+     */
+    private double fieldX = Double.NaN;
+    private double fieldY = Double.NaN;
+    private double fieldHeadingRad = Double.NaN;
+    private FieldAim fieldAim;
+    /** This launch started aimed from odometry (not the TurretDirection). */
+    private boolean startFromOdometry;
     private double aimSec;
     private boolean aimed;
     private double loadingSec;
@@ -175,6 +186,18 @@ public class AutoLauncher {
         this.direction = direction == null ? TurretDirection.FORWARD : direction;
         double startPosition = Double.isFinite(turretStartPosition) ? turretStartPosition
                 : this.direction.servoPosition();
+        // Odometry aim: unless told where to start (from tracking), swing straight to where the
+        // field position says the goal is (the equivalent angle nearest the direction's).
+        startFromOdometry = false;
+        updateFieldAim();
+        if (!Double.isFinite(turretStartPosition) && fieldAim != null && fieldAim.isValid()) {
+            double odometryStart = TurretTracker.reachablePosition(fieldAim.getBearingDeg(),
+                    this.direction.angleDeg);
+            if (Double.isFinite(odometryStart)) {
+                startPosition = odometryStart;
+                startFromOdometry = true;
+            }
+        }
         this.startPosition = startPosition;
         // Time for the servo to get there from its last commanded position, before vision is used.
         double swingDeg = Math.abs(TurretTracker.positionToAngle(startPosition)
@@ -203,6 +226,27 @@ public class AutoLauncher {
         lastTurretState = null;
     }
 
+    /**
+     * Odometry aim: the robot's field pose (Pedro field coordinates: in, in, rad). Call every
+     * loop, including before {@link #start}; NaN values (or never calling it) leave the turret
+     * on Limelight-only tracking.
+     */
+    public void setFieldPose(double xIn, double yIn, double headingRad) {
+        fieldX = xIn;
+        fieldY = yIn;
+        fieldHeadingRad = headingRad;
+    }
+
+    /** Updates fieldAim from the last field pose (null / invalid when odometry aim is off). */
+    private void updateFieldAim() {
+        if (!Constants.TURRET_ODOMETRY_AIM_ENABLED) {
+            fieldAim = null;
+            return;
+        }
+        if (fieldAim == null) fieldAim = new FieldAim(robot.isRedAlliance());
+        fieldAim.update(fieldX, fieldY, fieldHeadingRad);
+    }
+
     /** {@link #update(double, double, double)} without a heading (no Pinpoint assist). */
     public Result update(double nowSec, double dtSec) {
         return update(nowSec, dtSec, Double.NaN);
@@ -226,11 +270,16 @@ public class AutoLauncher {
             note(nowSec, "LAUNCH_START", String.format(Locale.US,
                     "launch=%d;direction=%s;pipeline=%d;max_shots=%d;rpm=%.0f;timeout_s=%.1f;"
                             + "swing_s=%.2f;ball_at_beam=%b;aim_timeout_s=%.1f;"
-                            + "no_ball_timeout_s=%.1f;shots_already_fired=%d",
+                            + "no_ball_timeout_s=%.1f;shots_already_fired=%d;start_from=%s;"
+                            + "odom_goal=%s;odom_bearing_deg=%.1f;odom_dist_in=%.1f",
                     launchCount, direction, pipeline, maxShots, flywheelRpm, timeoutSec,
                     swingSec,
                     robot.isBallAtUptake(), Constants.AUTO_AIM_TIMEOUT_SEC,
-                    Constants.AUTO_NO_BALL_TIMEOUT_SEC, shotsAlreadyFired));
+                    Constants.AUTO_NO_BALL_TIMEOUT_SEC, shotsAlreadyFired,
+                    startFromOdometry ? "ODOMETRY" : "DIRECTION",
+                    fieldAim == null ? "OFF" : fieldAim.getGoalName(),
+                    fieldAim == null ? Double.NaN : fieldAim.getBearingDeg(),
+                    fieldAim == null ? Double.NaN : fieldAim.getDistanceIn()));
         }
 
         // ---- Turret: swing to the start direction, then track ----
@@ -249,15 +298,21 @@ public class AutoLauncher {
             LLResult vision = robot.getLatestLimelightResult();
             boolean receiving = TurretTracker.isLimelightReceiving(vision);
             boolean targetVisible = false;
-            if (!receiving) {
+            updateFieldAim();
+            boolean odometry = fieldAim != null && fieldAim.isValid();
+            tracker.setFieldAim(odometry, odometry ? fieldAim.getBearingDeg() : Double.NaN,
+                    odometry ? fieldAim.getGoalId() : -1);
+            if (!receiving && !odometry) {
                 robot.setTurretPosition(tracker.limelightLost());
             } else {
-                targetVisible = vision.isValid()
+                // With odometry aim, a Limelight that isn't sending just means no correction.
+                targetVisible = receiving && vision.isValid()
                         && vision.getPipelineIndex() == robot.getSelectedVisionPipeline()
                         && vision.getStaleness() <= Constants.TURRET_MAX_VISION_AGE_MS;
                 robot.setTurretPosition(tracker.update(headingRad, targetVisible,
                         targetVisible ? vision.getTx() : Double.NaN,
-                        vision.getControlHubTimeStampNanos(), 0, dtSec));
+                        vision != null ? vision.getControlHubTimeStampNanos() : Long.MIN_VALUE,
+                        0, dtSec));
             }
             visionLog.vision(launchLog, nowSec, vision, robot.getSelectedVisionPipeline(),
                     receiving, targetVisible, robot.getTurretPosition(),

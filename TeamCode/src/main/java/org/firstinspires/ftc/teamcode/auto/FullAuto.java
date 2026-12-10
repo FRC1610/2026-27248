@@ -36,6 +36,7 @@ import org.firstinspires.ftc.teamcode.launcher.LaunchSequence;
 import org.firstinspires.ftc.teamcode.RobotHardware;
 import org.firstinspires.ftc.teamcode.logging.LaunchLog;
 import org.firstinspires.ftc.teamcode.logging.VisionLog;
+import org.firstinspires.ftc.teamcode.turret.FieldAim;
 import org.firstinspires.ftc.teamcode.turret.TurretDirection;
 import org.firstinspires.ftc.teamcode.turret.TurretTracker;
 
@@ -197,6 +198,8 @@ public class FullAuto extends LinearOpMode {
      */
     private boolean trackingBetweenLaunches = false;
     private TurretTracker betweenLaunchTracker;
+    /** Odometry aim for betweenLaunchTracker (created at the first use, by alliance). */
+    private FieldAim betweenLaunchFieldAim;
     /** SECONDARY: waiting for the Limelight to see a target. */
     private boolean waitingForTarget = false;
     /** SECONDARY: the launch is done and the robot is driving to park. */
@@ -969,6 +972,8 @@ public class FullAuto extends LinearOpMode {
 
                 follower.update();
                 updateHeading(nowSec);
+                // Odometry aim for launches (AutoLauncher picks the goal for the robot's half).
+                launcher.setFieldPose(follower.pose().x(), follower.pose().y(), fusedHeadingRad);
                 Scheduler.execute();
                 updateMechanisms(nowSec, dtSec);
 
@@ -1024,8 +1029,9 @@ public class FullAuto extends LinearOpMode {
             // Hand the heading and servo positions to TeleOp (Main 2026 INIT), before
             // stopMechanisms() relaxes the servos.
             if (started) {
+                Pose endPose = follower.pose();
                 AutoHandoff.save(handoffHeadingRad, robot.getTurretPosition(),
-                        robot.isFlowerWedgeUp());
+                        robot.isFlowerWedgeUp(), endPose.x(), endPose.y(), fusedHeadingRad);
                 // heading_log.csv: how auto ended and exactly what was handed to TeleOp.
                 String reason = failsafeTriggered
                         ? String.format(Locale.US, "park timeout at %.0f s (drove to park %s)",
@@ -1126,15 +1132,30 @@ public class FullAuto extends LinearOpMode {
             LLResult vision = robot.getLatestLimelightResult();
             boolean receiving = TurretTracker.isLimelightReceiving(vision);
             boolean targetVisible = false;
-            if (!receiving) {
+            // Odometry aim (TURRET_ODOMETRY_AIM_ENABLED): aim from the field position; the
+            // Limelight corrects it when it sees the goal.
+            boolean odometry = false;
+            if (Constants.TURRET_ODOMETRY_AIM_ENABLED) {
+                if (betweenLaunchFieldAim == null) {
+                    betweenLaunchFieldAim = new FieldAim(robot.isRedAlliance());
+                }
+                Pose here = follower.pose();
+                betweenLaunchFieldAim.update(here.x(), here.y(), fusedHeadingRad);
+                odometry = betweenLaunchFieldAim.isValid();
+            }
+            betweenLaunchTracker.setFieldAim(odometry,
+                    odometry ? betweenLaunchFieldAim.getBearingDeg() : Double.NaN,
+                    odometry ? betweenLaunchFieldAim.getGoalId() : -1);
+            if (!receiving && !odometry) {
                 robot.setTurretPosition(betweenLaunchTracker.limelightLost());
             } else {
-                targetVisible = vision.isValid()
+                targetVisible = receiving && vision.isValid()
                         && vision.getPipelineIndex() == robot.getSelectedVisionPipeline()
                         && vision.getStaleness() <= Constants.TURRET_MAX_VISION_AGE_MS;
                 robot.setTurretPosition(betweenLaunchTracker.update(fusedHeadingRad,
                         targetVisible, targetVisible ? vision.getTx() : Double.NaN,
-                        vision.getControlHubTimeStampNanos(), 0, dtSec));
+                        vision != null ? vision.getControlHubTimeStampNanos() : Long.MIN_VALUE,
+                        0, dtSec));
             }
             visionLog.vision(launchLog, nowSec, vision, robot.getSelectedVisionPipeline(),
                     receiving, targetVisible, robot.getTurretPosition(),
@@ -1190,7 +1211,8 @@ public class FullAuto extends LinearOpMode {
 
         // SECONDARY poses (2026-12-02, blue coordinates, mirrored for red). The park end is
         // parkZone, so the INIT left/right choice still applies.
-        secondaryStart = pose(82.5, 9, 90, red);
+        secondaryStart = pose(Constants.SECONDARY_START_X, Constants.SECONDARY_START_Y,
+                Constants.SECONDARY_START_HEADING_DEG, red);
         secondaryStarttoPullForwardRotate = pose(82.5, 22, 90, red);
         secondaryFlower2StagingStart = pose(82.5, 22, 270, red);
         secondaryFlower2Staging = pose(94.5, 22, 270, red);
@@ -1204,7 +1226,8 @@ public class FullAuto extends LinearOpMode {
 
         // PRIMARY poses: auto-paths/Primary-Auto-Path.pp.json (2026-12-02, blue coordinates,
         // mirrored for red). The park end is primaryParkZone (start heading, no turn to park).
-        primaryStart = pose(83.2372, 132.5093, -90, red);
+        primaryStart = pose(Constants.PRIMARY_START_X, Constants.PRIMARY_START_Y,
+                Constants.PRIMARY_START_HEADING_DEG, red);
         // The follower starts here; the TeleOp handoff heading is relative to it.
         start = mode == AutoMode.SECONDARY ? secondaryStart : primaryStart;
         primaryStarttoFlower1Staging = pose(118, 94.75, 0, red);
