@@ -219,6 +219,13 @@ public class Primary2 extends LinearOpMode {
      */
     private double handoffHeadingRad = Double.NaN;
     /**
+     * Last good field position (Pedro in), handed to Main 2026 (AutoHandoff). Read in the loop:
+     * once auto is stopped follower.pose() can read (0, 0) (2026-12-05: 5 of 10 autos ended
+     * at x=0, y=0), which would start TeleOp's odometry aim in the corner.
+     */
+    private double handoffX = Double.NaN;
+    private double handoffY = Double.NaN;
+    /**
      * Heading with the Control Hub IMU as backup (same HeadingFusion as Main 2026), in Pedro's
      * field frame: the Pinpoint (through Pedro) normally, the IMU if the Pinpoint isn't ready or
      * its heading jumps (e.g. it reset). Used for the turret's heading assist and the TeleOp
@@ -899,6 +906,13 @@ public class Primary2 extends LinearOpMode {
                     handoffHeadingRad = AngleUnit.normalizeRadians(
                             fusedHeadingRad - start.heading());
                 }
+                // Field position for the handoff: only from a healthy Pinpoint read.
+                Pose loopPose = follower.pose();
+                if (robot.isPinpointReady() && AutoHandoff.isValidFieldPosition(
+                        loopPose.x(), loopPose.y())) {
+                    handoffX = loopPose.x();
+                    handoffY = loopPose.y();
+                }
 
                 telemetry.addData("Time(s)", String.format(Locale.US, "%.1f", nowSec));
                 telemetry.addData("Auto mode", "%s (%s %s)", autoMode,
@@ -943,9 +957,8 @@ public class Primary2 extends LinearOpMode {
             // Hand the heading and servo positions to TeleOp (Main 2026 INIT), before
             // stopMechanisms() relaxes the servos.
             if (started) {
-                Pose endPose = follower.pose();
                 AutoHandoff.save(handoffHeadingRad, robot.getTurretPosition(),
-                        robot.isFlowerWedgeUp(), endPose.x(), endPose.y(), fusedHeadingRad);
+                        robot.isFlowerWedgeUp(), handoffX, handoffY, fusedHeadingRad);
                 // heading_log.csv: how auto ended and exactly what was handed to TeleOp.
                 String reason = failsafeTriggered
                         ? String.format(Locale.US, "park timeout at %.0f s (drove to park %s)",
@@ -966,7 +979,8 @@ public class Primary2 extends LinearOpMode {
                 if (follower != null) {
                     Pose here = follower.pose();
                     pedroHeading = here.heading();
-                    where = String.format(Locale.US, ";x=%.1f;y=%.1f", here.x(), here.y());
+                    where = String.format(Locale.US, ";x=%.1f;y=%.1f;handoff_x=%.1f;handoff_y=%.1f",
+                            here.x(), here.y(), handoffX, handoffY);
                 }
                 headingMonitor.log(autoTimer.seconds(), "AUTO_END", pedroHeading,
                         robot.readImuYawRadians(), fusedHeadingRad, String.format(Locale.US,

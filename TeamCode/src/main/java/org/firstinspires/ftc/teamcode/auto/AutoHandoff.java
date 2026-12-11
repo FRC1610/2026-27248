@@ -44,11 +44,18 @@ public final class AutoHandoff {
             this.fieldHeadingRad = fieldHeadingRad;
         }
 
-        /** The field position was handed over. */
+        /** The field position was handed over (and isn't the bogus (0, 0) corner). */
         public boolean hasFieldPose() {
-            return Double.isFinite(fieldX) && Double.isFinite(fieldY)
-                    && Double.isFinite(fieldHeadingRad);
+            return isValidFieldPosition(fieldX, fieldY) && Double.isFinite(fieldHeadingRad);
         }
+    }
+
+    /**
+     * A usable field position: finite and not exactly (0, 0). The robot's center can't be in the
+     * field corner, and a stopped or unread Pinpoint reports (0, 0).
+     */
+    public static boolean isValidFieldPosition(double x, double y) {
+        return Double.isFinite(x) && Double.isFinite(y) && !(x == 0 && y == 0);
     }
 
     private static boolean saved = false;
