@@ -1011,7 +1011,13 @@ public class Primary2 extends LinearOpMode {
         double imuYaw = robot.readImuYawRadians();
         double pedroHeading = follower.pose().heading();
         boolean pinpointOk = robot.isPinpointReady() && Double.isFinite(pedroHeading);
-        fusedHeadingRad = headingFusion.update(pinpointOk, pedroHeading, imuYaw);
+        fusedHeadingRad = headingFusion.update(pinpointOk, pedroHeading, imuYaw, nowSec);
+        double driftDeg = headingFusion.takeDriftDeg();
+        if (!Double.isNaN(driftDeg)) {
+            headingMonitor.log(nowSec, "PINPOINT_DRIFT", String.format(Locale.US,
+                    "drift_deg=%.1f;window_s=%.0f (Pinpoint heading crept vs the IMU: realigned)",
+                    driftDeg, Constants.HEADING_DRIFT_WINDOW_SEC));
+        }
         // Not once stop is requested: a Pinpoint shutting down is not a real dropout.
         if (!isStopRequested()) {
             headingMonitor.update(nowSec, pinpointOk, pedroHeading, imuYaw, fusedHeadingRad,
@@ -1024,8 +1030,10 @@ public class Primary2 extends LinearOpMode {
             double errorDeg = Math.abs(Math.toDegrees(
                     AngleUnit.normalizeRadians(pedroHeading - realign)));
             // Only a big jump (e.g. a Pinpoint reset) is written into Pedro's pose, so IMU lag
-            // during a fast turn can't disturb path following.
-            boolean write = errorDeg >= Constants.AUTO_HEADING_REALIGN_MIN_DEG;
+            // during a fast turn can't disturb path following. A slow-drift correction is
+            // written too: it's measured over HEADING_DRIFT_WINDOW_SEC, not IMU lag.
+            boolean write = errorDeg >= Constants.AUTO_HEADING_REALIGN_MIN_DEG
+                    || !Double.isNaN(driftDeg);
             headingMonitor.log(nowSec, write ? "PINPOINT_REALIGN" : "PINPOINT_DISAGREE",
                     String.format(Locale.US, "pedro_heading_deg=%.1f;imu_based_deg=%.1f;"
                                     + "error_deg=%.1f;written=%b;x=%.1f;y=%.1f",

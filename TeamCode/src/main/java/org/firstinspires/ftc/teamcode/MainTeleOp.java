@@ -276,8 +276,15 @@ public class MainTeleOp extends LinearOpMode {
                 // With no heading at all, drive robot-centric instead of stopping.
                 boolean pinpointOk = pinpointRead && robot.isPinpointReady();
                 double pinpointHeading = pose.getHeading(AngleUnit.RADIANS);
-                double fusedHeading = headingFusion.update(pinpointOk, pinpointHeading, imuYaw);
+                double fusedHeading = headingFusion.update(pinpointOk, pinpointHeading, imuYaw,
+                        nowSec);
                 double realignHeading = headingFusion.takeRealignRequest();
+                double driftDeg = headingFusion.takeDriftDeg();
+                if (!Double.isNaN(driftDeg)) {
+                    headingMonitor.log(nowSec, "PINPOINT_DRIFT", String.format(Locale.US,
+                            "drift_deg=%.1f;window_s=%.0f (Pinpoint heading crept vs the IMU: "
+                                    + "realigned)", driftDeg, Constants.HEADING_DRIFT_WINDOW_SEC));
+                }
                 HeadingFusion.Source headingSource = headingFusion.getSource();
                 // Not once stop is requested: the SDK may already be shutting the hardware down
                 // (Pinpoint NOT_READY, loop/freq 0), which is not a real dropout.

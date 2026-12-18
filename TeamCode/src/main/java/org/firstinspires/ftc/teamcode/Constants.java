@@ -412,6 +412,16 @@ public final class Constants {
      * TeleOp wrote it ~820 times, each reading back ~3 deg off, and never trusted it again.
      */
     public static final int HEADING_REALIGN_MAX_WRITES = 3;
+    /**
+     * Slow Pinpoint heading drift (HeadingFusion): over this window (s), Pinpoint-minus-IMU may
+     * change by at most HEADING_DRIFT_MAX_DEG_PER_SEC (counted only while the robot turns slower
+     * than HEADING_DRIFT_MAX_TURN_DEG_PER_SEC); faster, and the Pinpoint is realigned to the IMU.
+     * Replayed on the logs: the 2026-12-05 matches peak at 0.29 deg/s (never trips); the
+     * 2026-12-17 drifting runs at 0.42-0.82 deg/s (trips every window).
+     */
+    public static final double HEADING_DRIFT_WINDOW_SEC = 10.0;
+    public static final double HEADING_DRIFT_MAX_DEG_PER_SEC = 0.3;
+    public static final double HEADING_DRIFT_MAX_TURN_DEG_PER_SEC = 30.0;
 
     // ---- Full Auto: driving into a flower (FullAuto.followIntoFlower / flowerIntakeModifiers) ----
     /**
