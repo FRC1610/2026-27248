@@ -1455,7 +1455,7 @@ Deploy from Android Studio (Run ▶ with the Control Hub connected over USB or W
 | `launcher/AutoLauncher.java` | Autonomous launch: turret swing, aim, LaunchSequence, empty confirmation |
 | `launcher/LaunchOnTheMove.java` | Robot velocity and goal distance for launching on the move |
 | `launcher/FlywheelVoltageComp.java` | Scales flywheel PIDF by battery voltage |
-| `turret/TurretTracker.java`, `turret/TurretDirection.java` | Turret aiming (odometry + Limelight + heading); FORWARD / REVERSE presets |
+| `turret/TurretTracker.java`, `turret/TurretDirection.java` | Turret aiming (odometry + Limelight + heading); FORWARD / RIGHT / REVERSE presets |
 | `turret/FieldAim.java`, `FieldPose.java` | Odometry aim: which goal for the robot's half, its direction and distance; the robot's field position through the match |
 | `logging/LaunchLog.java` | Per-step and per-shot CSV logs |
 | `logging/HeadingLog.java`, `logging/HeadingMonitor.java` | Heading event log and Pinpoint dropout logging |
@@ -1464,6 +1464,7 @@ Deploy from Android Studio (Run ▶ with the Control Hub connected over USB or W
 | `Prism/` | goBILDA Prism driver, animations and `GoBildaPrismConfigurator` OpMode |
 | `auto/FullAuto.java` | **Full Auto** — competition autonomous (PRIMARY / SECONDARY) |
 | `auto/Primary2.java` | **Primary2** — Full Auto with a different PRIMARY routine (back to the start, launch only if goal 1 is seen); SECONDARY is the same |
+| `auto/PrimaryGardenTriple.java` | **Primary Garden Triple** — PRIMARY only, robot placed sideways: preloads, garden, flower 1, three launches, park |
 | `auto/LaunchFourAuto.java` | **Launch 4 (no drive)** — launch the preloads only |
 | `testing/` | Bench / setup OpModes: `*Test.java`, `LauncherTuning`, `PrismLightSetup` |
 | `pedro/` | Pedro Pathing constants and tuning OpModes |
@@ -1589,6 +1590,26 @@ A separate OpMode, **Primary2** (file `auto/Primary2.java`, a copy of Full Auto)
 
 Poses: `auto-paths/Primary-Auto-Path-Check-Tipped-Park.pp.json`. Logged as `PRIMARY_WAIT_TARGET`, then `PRIMARY_TARGET_SEEN` or `PRIMARY_TARGET_NOT_SEEN`.
 
+## Autonomous — Primary Garden Triple
+
+A separate OpMode, **Primary Garden Triple** (file `auto/PrimaryGardenTriple.java`), for the PRIMARY start only (Blue Scoring, Red Audience). With the start switch on the other side INIT shows a warning, and it still runs as PRIMARY.
+
+**Setup:** place the robot at (82.75, 134) (blue coordinates) with the **intake facing the drivers**. Pressing INIT turns the turret 90° right, to face the goal. The robot faces that way for the whole auto.
+
+1. Launch the preloads.
+2. Drive straight into the garden with the intake on; the intake stops when the path ends (3.5 s cutoff). Drive back to the start with the turret still 90° right.
+3. Wait for the Limelight to see the target, then launch.
+4. Collect flower 1 (same flower safety measures as Full Auto, 1.5 s at the flower) and drive back to (82.75, 133). The wedge goes up 0.25 s after leaving the flower.
+5. Wait for the target again, then launch.
+6. Park at (128, 49).
+
+- **Park timeout:** same INIT control as Full Auto (gamepad 1 d-pad up / down, default 26 s). It abandons anything else and parks, curving around the hive if the robot is still at the start or garden end (blue Y above 110).
+- **Waiting for the target** ends 4 s before the park timeout (22 s by default). The robot then parks holding its balls.
+- **Possession guard:** the garden or flower trip is skipped if the last launch didn't confirm the robot empty; the robot goes straight to the next target check and launch.
+- **Handoff to TeleOp:** the heading handed over is relative to the normal start orientation, so field-centric driving is not affected by the sideways start.
+
+Poses: `auto-paths/Primary-Garden-Path.pp.json`.
+
 ## TeleOp automations
 - **Launch sequence (hold A):**
   - stages a ball at the beam, waits for the flywheel to reach speed, and feeds;
@@ -1629,6 +1650,7 @@ robot-relative, counter-clockwise positive, 0 = forward.
 | `launch_events_<time>.csv` | Main 2026 | One row per event: launch-sequence steps, Panels changes, operator actions |
 | `shots_fullauto_<time>.csv`, `launch_events_fullauto_<time>.csv` | Full Auto | Same format; events also cover the auto steps (aim columns are blank) |
 | `shots_primary2_<time>.csv`, `launch_events_primary2_<time>.csv` | Primary2 | Same as Full Auto |
+| `shots_primary_garden_<time>.csv`, `launch_events_primary_garden_<time>.csv` | Primary Garden Triple | Same as Full Auto |
 | `shots_auto_<time>.csv`, `launch_events_auto_<time>.csv` | Launch Four Auto | Same format |
 | `heading_log.csv` | All OpModes (appended) | Heading events: start/end, auto handoff, resets, Pinpoint dropouts |
 | `launcher_<time>.csv` | Launcher Tuning | One row per loop of the flywheel tuning OpMode |
@@ -1739,7 +1761,7 @@ Columns: `t_s`, `event`, `burst`, `ball` (shots so far in the burst), `state` (l
 | `FIELD_POSE_START` | TeleOp: where the field position started (`AUTO` handoff or `START_POSE`) |
 | `GOAL_SWITCH` | TeleOp: crossed the midline, now aiming at the other goal |
 | `FIELD_POSE_GLITCH` | TeleOp: a Pinpoint jump was skipped |
-| Auto only | `AUTO_MODE`, `LAUNCH_START`, `SWING_DONE`, `TURRET`, `AIMED`, `WAIT_NEXT_BALL`, `NEXT_BALL`, `LAUNCH_END`, `LAUNCH_ABORT`, `LAUNCH_RETRY`, `POSSESSION_GUARD`, `CONFIRM_EMPTY`, `COLLECT_SKIPPED`, `FLOWER_INTAKE_END`, `SECONDARY_WAIT_TARGET`, `SECONDARY_TARGET_SEEN`, `PRIMARY_WAIT_TARGET`, `PRIMARY_TARGET_SEEN`, `PRIMARY_TARGET_NOT_SEEN` (Primary2), `VISION`, `TURRET_CMD`, `TRACKING_START`, `PARK_WAIT`, `PARK_PATH_END`, `HIVE_CHECK_START`, `HIVE_CHECK_END`, `FAILSAFE` |
+| Auto only | `AUTO_MODE`, `LAUNCH_START`, `SWING_DONE`, `TURRET`, `AIMED`, `WAIT_NEXT_BALL`, `NEXT_BALL`, `LAUNCH_END`, `LAUNCH_ABORT`, `LAUNCH_RETRY`, `POSSESSION_GUARD`, `CONFIRM_EMPTY`, `COLLECT_SKIPPED`, `FLOWER_INTAKE_END`, `SECONDARY_WAIT_TARGET`, `SECONDARY_TARGET_SEEN`, `PRIMARY_WAIT_TARGET`, `PRIMARY_TARGET_SEEN`, `PRIMARY_TARGET_NOT_SEEN` (Primary2), `GARDEN_INTAKE_END`, `GARDEN_WAIT_TARGET`, `GARDEN_TARGET_SEEN`, `GARDEN_TARGET_NOT_SEEN`, `FLOWER_WAIT_TARGET`, `FLOWER_TARGET_SEEN`, `FLOWER_TARGET_NOT_SEEN` (Primary Garden Triple), `VISION`, `TURRET_CMD`, `TRACKING_START`, `PARK_WAIT`, `PARK_PATH_END`, `HIVE_CHECK_START`, `HIVE_CHECK_END`, `FAILSAFE` |
 
 ### `heading_log.csv`
 
@@ -1757,7 +1779,7 @@ landed), `PINPOINT_ACCEPTED` (corrections didn't take, Pinpoint used as it is),
 | Folder | Contents |
 | --- | --- |
 | [`limelight-pipelines/`](limelight-pipelines/) | Limelight 3A pipeline backups (`.vpr`): `RedScoring`, `RedAudience`, `BlueAudience`, `BlueScoring`, `AllRed`, `AllBlue`. Slot mapping and restore steps are in [its README](limelight-pipelines/README.md). |
-| [`auto-paths/`](auto-paths/) | Pedro Pathing visualizer path files: `Primary-Auto-Path.pp.json` and `Secondary-Path.pp.json`. Open them in the [Pedro visualizer](https://visualizer.pedropathing.com/) to edit, then copy the poses into `FullAuto.java`. |
+| [`auto-paths/`](auto-paths/) | Pedro Pathing visualizer path files: `Primary-Auto-Path.pp.json` and `Secondary-Path.pp.json`. Open them in the [Pedro visualizer](https://visualizer.pedropathing.com/) to edit, then copy the poses into `FullAuto.java`. `Primary-Garden-Path.pp.json` has the poses for `PrimaryGardenTriple.java`. |
 
 ### Limelight pipeline slots
 
