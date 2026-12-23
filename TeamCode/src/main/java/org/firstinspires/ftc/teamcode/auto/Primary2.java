@@ -36,6 +36,7 @@ import org.firstinspires.ftc.teamcode.launcher.LaunchSequence;
 import org.firstinspires.ftc.teamcode.RobotHardware;
 import org.firstinspires.ftc.teamcode.logging.LaunchLog;
 import org.firstinspires.ftc.teamcode.logging.VisionLog;
+import org.firstinspires.ftc.teamcode.turret.FieldAim;
 import org.firstinspires.ftc.teamcode.turret.TurretDirection;
 import org.firstinspires.ftc.teamcode.turret.TurretTracker;
 
@@ -203,6 +204,8 @@ public class Primary2 extends LinearOpMode {
      */
     private boolean trackingBetweenLaunches = false;
     private TurretTracker betweenLaunchTracker;
+    /** Odometry aim for betweenLaunchTracker (created at the first use, by alliance). */
+    private FieldAim betweenLaunchFieldAim;
     /** SECONDARY: waiting for the Limelight to see a target. */
     private boolean waitingForTarget = false;
     /** SECONDARY: the launch is done and the robot is driving to park. */
@@ -216,6 +219,13 @@ public class Primary2 extends LinearOpMode {
      */
     private double handoffHeadingRad = Double.NaN;
     /**
+     * Last good field position (Pedro in), handed to Main 2026 (AutoHandoff). Read in the loop:
+     * once auto is stopped follower.pose() can read (0, 0) (2026-12-05: 5 of 10 autos ended
+     * at x=0, y=0), which would start TeleOp's odometry aim in the corner.
+     */
+    private double handoffX = Double.NaN;
+    private double handoffY = Double.NaN;
+    /**
      * Heading with the Control Hub IMU as backup (same HeadingFusion as Main 2026), in Pedro's
      * field frame: the Pinpoint (through Pedro) normally, the IMU if the Pinpoint isn't ready or
      * its heading jumps (e.g. it reset). Used for the turret's heading assist and the TeleOp
@@ -224,9 +234,9 @@ public class Primary2 extends LinearOpMode {
      */
     private final HeadingFusion headingFusion = new HeadingFusion();
     private double fusedHeadingRad = Double.NaN;
-    /** Heading events to heading_log.csv (shared with Main 2026). */
     /** VISION / TURRET_CMD rows between launches (VisionLog); launches log their own. */
     private final VisionLog visionLog = new VisionLog(Constants.AUTO_VISION_LOG_INTERVAL_SEC);
+    /** Heading events to heading_log.csv (shared with Main 2026). */
     private final HeadingMonitor headingMonitor = new HeadingMonitor("Primary2");
 
     /** The follower's start pose: primaryStart or secondaryStart, by mode. */
@@ -886,6 +896,8 @@ public class Primary2 extends LinearOpMode {
 
                 follower.update();
                 updateHeading(nowSec);
+                // Odometry aim for launches (AutoLauncher picks the goal for the robot's half).
+                launcher.setFieldPose(follower.pose().x(), follower.pose().y(), fusedHeadingRad);
                 Scheduler.execute();
                 updateMechanisms(nowSec, dtSec);
 
@@ -893,6 +905,13 @@ public class Primary2 extends LinearOpMode {
                 if (Double.isFinite(fusedHeadingRad)) {
                     handoffHeadingRad = AngleUnit.normalizeRadians(
                             fusedHeadingRad - start.heading());
+                }
+                // Field position for the handoff: only from a healthy Pinpoint read.
+                Pose loopPose = follower.pose();
+                if (robot.isPinpointReady() && AutoHandoff.isValidFieldPosition(
+                        loopPose.x(), loopPose.y())) {
+                    handoffX = loopPose.x();
+                    handoffY = loopPose.y();
                 }
 
                 telemetry.addData("Time(s)", String.format(Locale.US, "%.1f", nowSec));
@@ -939,7 +958,7 @@ public class Primary2 extends LinearOpMode {
             // stopMechanisms() relaxes the servos.
             if (started) {
                 AutoHandoff.save(handoffHeadingRad, robot.getTurretPosition(),
-                        robot.isFlowerWedgeUp());
+                        robot.isFlowerWedgeUp(), handoffX, handoffY, fusedHeadingRad);
                 // heading_log.csv: how auto ended and exactly what was handed to TeleOp.
                 String reason = failsafeTriggered
                         ? String.format(Locale.US, "park timeout at %.0f s (drove to park %s)",
@@ -960,7 +979,8 @@ public class Primary2 extends LinearOpMode {
                 if (follower != null) {
                     Pose here = follower.pose();
                     pedroHeading = here.heading();
-                    where = String.format(Locale.US, ";x=%.1f;y=%.1f", here.x(), here.y());
+                    where = String.format(Locale.US, ";x=%.1f;y=%.1f;handoff_x=%.1f;handoff_y=%.1f",
+                            here.x(), here.y(), handoffX, handoffY);
                 }
                 headingMonitor.log(autoTimer.seconds(), "AUTO_END", pedroHeading,
                         robot.readImuYawRadians(), fusedHeadingRad, String.format(Locale.US,
@@ -991,7 +1011,13 @@ public class Primary2 extends LinearOpMode {
         double imuYaw = robot.readImuYawRadians();
         double pedroHeading = follower.pose().heading();
         boolean pinpointOk = robot.isPinpointReady() && Double.isFinite(pedroHeading);
-        fusedHeadingRad = headingFusion.update(pinpointOk, pedroHeading, imuYaw);
+        fusedHeadingRad = headingFusion.update(pinpointOk, pedroHeading, imuYaw, nowSec);
+        double driftDeg = headingFusion.takeDriftDeg();
+        if (!Double.isNaN(driftDeg)) {
+            headingMonitor.log(nowSec, "PINPOINT_DRIFT", String.format(Locale.US,
+                    "drift_deg=%.1f;window_s=%.0f (Pinpoint heading crept vs the IMU: realigned)",
+                    driftDeg, Constants.HEADING_DRIFT_WINDOW_SEC));
+        }
         // Not once stop is requested: a Pinpoint shutting down is not a real dropout.
         if (!isStopRequested()) {
             headingMonitor.update(nowSec, pinpointOk, pedroHeading, imuYaw, fusedHeadingRad,
@@ -1004,8 +1030,10 @@ public class Primary2 extends LinearOpMode {
             double errorDeg = Math.abs(Math.toDegrees(
                     AngleUnit.normalizeRadians(pedroHeading - realign)));
             // Only a big jump (e.g. a Pinpoint reset) is written into Pedro's pose, so IMU lag
-            // during a fast turn can't disturb path following.
-            boolean write = errorDeg >= Constants.AUTO_HEADING_REALIGN_MIN_DEG;
+            // during a fast turn can't disturb path following. A slow-drift correction is
+            // written too: it's measured over HEADING_DRIFT_WINDOW_SEC, not IMU lag.
+            boolean write = errorDeg >= Constants.AUTO_HEADING_REALIGN_MIN_DEG
+                    || !Double.isNaN(driftDeg);
             headingMonitor.log(nowSec, write ? "PINPOINT_REALIGN" : "PINPOINT_DISAGREE",
                     String.format(Locale.US, "pedro_heading_deg=%.1f;imu_based_deg=%.1f;"
                                     + "error_deg=%.1f;written=%b;x=%.1f;y=%.1f",
@@ -1041,15 +1069,30 @@ public class Primary2 extends LinearOpMode {
             LLResult vision = robot.getLatestLimelightResult();
             boolean receiving = TurretTracker.isLimelightReceiving(vision);
             boolean targetVisible = false;
-            if (!receiving) {
+            // Odometry aim (TURRET_ODOMETRY_AIM_ENABLED): aim from the field position; the
+            // Limelight corrects it when it sees the goal.
+            boolean odometry = false;
+            if (Constants.TURRET_ODOMETRY_AIM_ENABLED) {
+                if (betweenLaunchFieldAim == null) {
+                    betweenLaunchFieldAim = new FieldAim(robot.isRedAlliance());
+                }
+                Pose here = follower.pose();
+                betweenLaunchFieldAim.update(here.x(), here.y(), fusedHeadingRad);
+                odometry = betweenLaunchFieldAim.isValid();
+            }
+            betweenLaunchTracker.setFieldAim(odometry,
+                    odometry ? betweenLaunchFieldAim.getBearingDeg() : Double.NaN,
+                    odometry ? betweenLaunchFieldAim.getGoalId() : -1);
+            if (!receiving && !odometry) {
                 robot.setTurretPosition(betweenLaunchTracker.limelightLost());
             } else {
-                targetVisible = vision.isValid()
+                targetVisible = receiving && vision.isValid()
                         && vision.getPipelineIndex() == robot.getSelectedVisionPipeline()
                         && vision.getStaleness() <= Constants.TURRET_MAX_VISION_AGE_MS;
                 robot.setTurretPosition(betweenLaunchTracker.update(fusedHeadingRad,
                         targetVisible, targetVisible ? vision.getTx() : Double.NaN,
-                        vision.getControlHubTimeStampNanos(), 0, dtSec));
+                        vision != null ? vision.getControlHubTimeStampNanos() : Long.MIN_VALUE,
+                        0, dtSec));
             }
             visionLog.vision(launchLog, nowSec, vision, robot.getSelectedVisionPipeline(),
                     receiving, targetVisible, robot.getTurretPosition(),
@@ -1104,7 +1147,8 @@ public class Primary2 extends LinearOpMode {
 
         // SECONDARY poses (2026-12-02, blue coordinates, mirrored for red). The park end is
         // parkZone, so the INIT left/right choice still applies.
-        secondaryStart = pose(82.5, 9, 90, red);
+        secondaryStart = pose(Constants.SECONDARY_START_X, Constants.SECONDARY_START_Y,
+                Constants.SECONDARY_START_HEADING_DEG, red);
         secondaryStarttoPullForwardRotate = pose(82.5, 22, 90, red);
         secondaryFlower2StagingStart = pose(82.5, 22, 270, red);
         secondaryFlower2Staging = pose(94.5, 22, 270, red);
@@ -1119,7 +1163,8 @@ public class Primary2 extends LinearOpMode {
         // PRIMARY (Primary2) poses, blue coordinates, mirrored for red. The park pose is the end
         // of primary2Flower1StagingtoFlower2 (fixed: the INIT park left/right choice doesn't
         // apply to PRIMARY here).
-        primaryStart = pose(83.2372, 132.5093, -90, red);
+        primaryStart = pose(Constants.PRIMARY_START_X, Constants.PRIMARY_START_Y,
+                Constants.PRIMARY_START_HEADING_DEG, red);
         // The follower starts here; the TeleOp handoff heading is relative to it.
         start = mode == AutoMode.SECONDARY ? secondaryStart : primaryStart;
         primary2StarttoFlower1Staging = pose(118, 94.75, 0, red);
@@ -1132,7 +1177,7 @@ public class Primary2 extends LinearOpMode {
         primary2Flower1StagingtoFlower2Control1 = pose(128.6581, 80.7447, 0, red);
     }
 
-        public Path secondaryStarttoPullForwardRotate() {
+    public Path secondaryStarttoPullForwardRotate() {
         return Paths.line(secondaryStart, secondaryStarttoPullForwardRotate)
                 .linear(secondaryStart, secondaryStarttoPullForwardRotate);
     }
@@ -1160,7 +1205,7 @@ public class Primary2 extends LinearOpMode {
                 .linear(secondaryFlower2toParkRightStart, secondaryFlower2toParkRight);
     }
 
-        /**
+    /**
      * Per-path Foresight overrides for driving into a flower (applied while the path runs,
      * reverted after). The flower / wall can stop the robot short of the end pose; with the
      * defaults (parametric T 0.025) the path then never reaches its parametric end, so its

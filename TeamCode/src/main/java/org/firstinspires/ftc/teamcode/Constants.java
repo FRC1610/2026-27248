@@ -412,6 +412,16 @@ public final class Constants {
      * TeleOp wrote it ~820 times, each reading back ~3 deg off, and never trusted it again.
      */
     public static final int HEADING_REALIGN_MAX_WRITES = 3;
+    /**
+     * Slow Pinpoint heading drift (HeadingFusion): over this window (s), Pinpoint-minus-IMU may
+     * change by at most HEADING_DRIFT_MAX_DEG_PER_SEC (counted only while the robot turns slower
+     * than HEADING_DRIFT_MAX_TURN_DEG_PER_SEC); faster, and the Pinpoint is realigned to the IMU.
+     * Replayed on the logs: the 2026-12-05 matches peak at 0.29 deg/s (never trips); the
+     * 2026-12-17 drifting runs at 0.42-0.82 deg/s (trips every window).
+     */
+    public static final double HEADING_DRIFT_WINDOW_SEC = 10.0;
+    public static final double HEADING_DRIFT_MAX_DEG_PER_SEC = 0.3;
+    public static final double HEADING_DRIFT_MAX_TURN_DEG_PER_SEC = 30.0;
 
     // ---- Full Auto: driving into a flower (FullAuto.followIntoFlower / flowerIntakeModifiers) ----
     /**
@@ -607,4 +617,45 @@ public final class Constants {
     public static final double LOTM_DISTANCE_HOLD_SEC = 1.0;
     /** No compensation closer than this (in): the bearing math blows up near the goal. */
     public static final double LOTM_MIN_DISTANCE_IN = 12.0;
+
+    // ---- Field position and odometry turret aim (FieldPose, FieldAim, TurretTracker) ----
+    // Pedro field coordinates (in): blue values; red is the point mirror (144 - x, 144 - y,
+    // heading + 180), the same as the auto poses.
+    /**
+     * true = while tracking, the turret aims at the goal from the robot's field position
+     * (odometry), and the Limelight corrects what's left; it never waits for a target. false =
+     * Limelight-only tracking as before (and the all-tags alliance pipeline in TeleOp).
+     */
+    public static final boolean TURRET_ODOMETRY_AIM_ENABLED = true;
+    /** Start poses (blue): PRIMARY = Blue Scoring / Red Audience, SECONDARY = the others. */
+    public static final double PRIMARY_START_X = 83.2372;
+    public static final double PRIMARY_START_Y = 132.5093;
+    public static final double PRIMARY_START_HEADING_DEG = -90.0;
+    public static final double SECONDARY_START_X = 82.5;
+    public static final double SECONDARY_START_Y = 9.0;
+    public static final double SECONDARY_START_HEADING_DEG = 90.0;
+    /**
+     * Field midline (y, in). The robot aims at its alliance's goal on the half it is in, and
+     * switches goals when it crosses the line.
+     */
+    public static final double FIELD_MIDLINE_Y_IN = 72.0;
+    /** The goal only switches once the robot is this far (in) past the midline. */
+    public static final double FIELD_MIDLINE_HYSTERESIS_IN = 6.0;
+    /**
+     * Blue goal aim points (in). Upper = the goal facing the upper half, lower = the one facing
+     * the lower half. X: straight in front of the PRIMARY start (82.75 in the path visualizer;
+     * at the 2026-12-05 matches the turret locked on within about 2 deg of straight ahead from
+     * there). It is not the visualizer's "Blue HIVE" bar at x 95. Y: the middle of each goal when
+     * it is tipped UP (we only launch at the tipped-up goal), read off the visualizer's field
+     * image to about 0.5 in: 10.75 in either side of the hive's center line (y 70.75). A
+     * tipped-down goal is farther out (about 16.4 in). Red's goals are their mirror: upper
+     * (61.25, 84.0), lower (61.25, 62.5).
+     */
+    public static final double BLUE_GOAL_UPPER_X = 82.75;
+    public static final double BLUE_GOAL_UPPER_Y = 81.5;
+    public static final double BLUE_GOAL_LOWER_X = 82.75;
+    public static final double BLUE_GOAL_LOWER_Y = 60.0;
+    /** Turret rotation center relative to the robot center (in): forward, left. Assumed 0. */
+    public static final double TURRET_CENTER_FORWARD_IN = 0.0;
+    public static final double TURRET_CENTER_LEFT_IN = 0.0;
 }
