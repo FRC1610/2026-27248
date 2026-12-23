@@ -642,13 +642,15 @@ public final class Constants {
     /** The goal only switches once the robot is this far (in) past the midline. */
     public static final double FIELD_MIDLINE_HYSTERESIS_IN = 6.0;
     /**
-     * Blue goal aim points (in): the ends of the blue hive (auto-paths field shapes). Upper =
-     * the end facing the upper half, lower = the end facing the lower half. Red's goals are
-     * their mirror: red upper-half goal (48.8, 94.0), red lower-half goal (48.8, 52.6).
+     * Blue goal aim points (in). Upper = the goal facing the upper half, lower = the one facing
+     * the lower half. X: straight in front of the PRIMARY start (82.75 in the path visualizer;
+     * at the 2026-12-05 matches the turret locked on within about 2 deg of straight ahead from
+     * there). It is not the visualizer's "Blue HIVE" bar at x 95. Y: the ends of that bar, not
+     * measured. Red's goals are their mirror: upper (61.25, 94.0), lower (61.25, 52.6).
      */
-    public static final double BLUE_GOAL_UPPER_X = 95.2;
+    public static final double BLUE_GOAL_UPPER_X = 82.75;
     public static final double BLUE_GOAL_UPPER_Y = 91.4;
-    public static final double BLUE_GOAL_LOWER_X = 95.2;
+    public static final double BLUE_GOAL_LOWER_X = 82.75;
     public static final double BLUE_GOAL_LOWER_Y = 50.0;
     /** Turret rotation center relative to the robot center (in): forward, left. Assumed 0. */
     public static final double TURRET_CENTER_FORWARD_IN = 0.0;
