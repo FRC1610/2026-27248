@@ -645,13 +645,16 @@ public final class Constants {
      * Blue goal aim points (in). Upper = the goal facing the upper half, lower = the one facing
      * the lower half. X: straight in front of the PRIMARY start (82.75 in the path visualizer;
      * at the 2026-12-05 matches the turret locked on within about 2 deg of straight ahead from
-     * there). It is not the visualizer's "Blue HIVE" bar at x 95. Y: the ends of that bar, not
-     * measured. Red's goals are their mirror: upper (61.25, 94.0), lower (61.25, 52.6).
+     * there). It is not the visualizer's "Blue HIVE" bar at x 95. Y: the middle of each goal when
+     * it is tipped UP (we only launch at the tipped-up goal), read off the visualizer's field
+     * image to about 0.5 in: 10.75 in either side of the hive's center line (y 70.75). A
+     * tipped-down goal is farther out (about 16.4 in). Red's goals are their mirror: upper
+     * (61.25, 84.0), lower (61.25, 62.5).
      */
     public static final double BLUE_GOAL_UPPER_X = 82.75;
-    public static final double BLUE_GOAL_UPPER_Y = 91.4;
+    public static final double BLUE_GOAL_UPPER_Y = 81.5;
     public static final double BLUE_GOAL_LOWER_X = 82.75;
-    public static final double BLUE_GOAL_LOWER_Y = 50.0;
+    public static final double BLUE_GOAL_LOWER_Y = 60.0;
     /** Turret rotation center relative to the robot center (in): forward, left. Assumed 0. */
     public static final double TURRET_CENTER_FORWARD_IN = 0.0;
     public static final double TURRET_CENTER_LEFT_IN = 0.0;
