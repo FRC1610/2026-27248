@@ -239,10 +239,10 @@ public class LaunchSequence {
                 shotArmed = true;
             }
             if (shotThisLoop) recoveringFromShot = true;
-            // Feeding early (within LAUNCH_READY_TOLERANCE_RPM) only works while recovering from
-            // a shot: the flywheel finishes recovering while the ball travels. On a spin-up from
-            // rest it is still well short when the ball arrives, so the first ball waits until
-            // the flywheel is within FIRST_SHOT_READY_TOLERANCE_RPM.
+            // Feeding early: the flywheel finishes recovering (or spinning up) while the ball
+            // travels. The first ball after a spin-up from rest has its own tolerance,
+            // FIRST_SHOT_READY_TOLERANCE_RPM, since spin-up and recovery behave differently
+            // (both 150 since the heavier flywheel, 2026-12-23).
             double readyTolerance = recoveringFromShot ? LaunchTuning.LAUNCH_READY_TOLERANCE_RPM
                     : LaunchTuning.FIRST_SHOT_READY_TOLERANCE_RPM;
             if (shotArmed && underspeed <= readyTolerance) {

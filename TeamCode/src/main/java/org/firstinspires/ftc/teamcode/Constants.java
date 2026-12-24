@@ -149,15 +149,21 @@ public final class Constants {
      * -57/+71 of setpoint. Check contact_underspeed_rpm in shots_*.csv.
      * 75 (2026-11-29, P 35): at 150 the 2nd ball of each burst fed at 2357 RPM (143 under);
      * at 75 the lowest feed was 2443 (mean 2446 -> 2492) with the same ~1.13 s shot interval.
+     * 150 (2026-12-23, heavier flywheel): it drops ~230 RPM per shot and overshoots on recovery;
+     * at 75 a third of the follow-up balls still waited 0.07-0.17 s, and balls fed at 2357-2486
+     * reached the flywheel at 2529-2786. Can't be more than SHOT_REARM_RPM.
      */
-    public static final double LAUNCH_READY_TOLERANCE_RPM = 75.0;
+    public static final double LAUNCH_READY_TOLERANCE_RPM = 150.0;
     /**
      * The first ball after the flywheel starts (no shot yet, e.g. a spin-up from rest) is fed
      * only once the flywheel is within this far below its setpoint (RPM). Feeding at
      * LAUNCH_READY_TOLERANCE_RPM during a spin-up hit at 2443 RPM (57 under) on 2026-11-28: the
      * flywheel was still accelerating, not recovering.
+     * 150 (2026-12-23, heavier flywheel): the spin-up from rest overshoots to 2657-2829. In 7
+     * spin-ups, feeding at 2350 reached the flywheel at 2529-2614 RPM; waiting for 2450 (at 50)
+     * cost ~0.12 s and reached it at 2229-2614, after the overshoot had fallen back.
      */
-    public static final double LAUNCH_FIRST_READY_TOLERANCE_RPM = 50.0;
+    public static final double LAUNCH_FIRST_READY_TOLERANCE_RPM = 150.0;
     /** Intake power while the launch sequence loads the next ball. */
     public static final double LAUNCH_INTAKE_POWER = 1.0;
     /**
