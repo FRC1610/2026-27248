@@ -20,6 +20,13 @@ package org.firstinspires.ftc.teamcode;
  *       If HEADING_REALIGN_MAX_WRITES writes don't bring it within HEADING_AGREE_DEG, the
  *       Pinpoint is taken back as it is when within HEADING_JUMP_DEG (the IMU offset is re-based
  *       to it), otherwise the IMU stays in use with no more writes.
+ *   <li><b>Slow drift</b>: the follow above would also absorb a Pinpoint whose heading creeps
+ *       (2026-12-17: 177 deg in 5 min standing still, the IMU steady). So while the robot isn't
+ *       turning (IMU under HEADING_DRIFT_MAX_TURN_DEG_PER_SEC), the change in Pinpoint-minus-IMU
+ *       is added up; if over HEADING_DRIFT_WINDOW_SEC it exceeds HEADING_DRIFT_MAX_DEG_PER_SEC,
+ *       the Pinpoint is distrusted and realigned to the IMU-based heading, as after a jump.
+ *       Turning time is left out so IMU scale error in fast spins doesn't count as drift.
+ *       {@link #takeDriftDeg} reports each event once.
  *   <li><b>NONE</b>: neither is usable; the caller should drive robot-centric.
  * </ul>
  */
@@ -30,6 +37,10 @@ public class HeadingFusion {
     private static final int REALIGN_COOLDOWN_LOOPS = 10;
     /** Fraction of the Pinpoint-IMU disagreement absorbed into the offset each loop. */
     private static final double OFFSET_FOLLOW_RATE = 0.02;
+    /** One-loop change in Pinpoint-minus-IMU (deg) above which it's a jump, not drift. */
+    private static final double DRIFT_STEP_MAX_DEG = 5.0;
+    /** Loop gap (s) above which the drift window restarts. */
+    private static final double DRIFT_MAX_GAP_SEC = 0.5;
 
     /** Pinpoint heading minus IMU heading (rad), learned while the Pinpoint is trusted. */
     private double imuOffset = Double.NaN;
@@ -42,6 +53,14 @@ public class HeadingFusion {
     private double acceptedOffsetDeg = Double.NaN;
     private Source source = Source.NONE;
 
+    // Slow-drift check (see the class comment).
+    private double driftWindowStartSec = Double.NaN;
+    private double driftSumRad = 0;
+    private double driftLastSec = Double.NaN;
+    private double driftLastDiffRad = Double.NaN;
+    private double driftLastImuRad = Double.NaN;
+    private double driftEventDeg = Double.NaN;
+
     /**
      * Sets the current heading (e.g. 0 after the Pinpoint is zeroed at START or by the driver).
      * Works even if the Pinpoint is down, as long as the IMU reads.
@@ -52,15 +71,18 @@ public class HeadingFusion {
         realignCooldown = 0;
         realignHeading = Double.NaN;
         realignWrites = 0;
+        restartDriftWindow();
     }
 
     /**
      * @param pinpointReady Pinpoint status is READY (and its data was read without an error)
      * @param pinpointRad   Pinpoint heading (rad)
      * @param imuRad        IMU yaw (rad), NaN if it could not be read
+     * @param nowSec        loop time (s), for the slow-drift check (NaN turns it off)
      * @return heading to drive with (rad), or NaN if there is none
      */
-    public double update(boolean pinpointReady, double pinpointRad, double imuRad) {
+    public double update(boolean pinpointReady, double pinpointRad, double imuRad,
+                         double nowSec) {
         boolean pinpointOk = pinpointReady && Double.isFinite(pinpointRad);
         boolean imuOk = Double.isFinite(imuRad);
         boolean canCompare = imuOk && !Double.isNaN(imuOffset);
@@ -80,6 +102,8 @@ public class HeadingFusion {
                     agreeLoops = 0;
                     realignWrites = 0;
                     requestRealign(expected);
+                } else {
+                    checkDrift(pinpointRad, imuRad, nowSec);
                 }
             } else if (errorDeg <= Constants.HEADING_AGREE_DEG) {
                 if (++agreeLoops >= Constants.PINPOINT_RETRUST_LOOPS) retrust();
@@ -104,6 +128,8 @@ public class HeadingFusion {
             pinpointTrusted = true;
         }
 
+        if (!pinpointTrusted || !pinpointOk || !canCompare) restartDriftWindow();
+
         if (pinpointOk && pinpointTrusted) {
             if (canCompare) {
                 double error = wrap(pinpointRad - wrap(imuRad + imuOffset));
@@ -120,6 +146,70 @@ public class HeadingFusion {
         }
         source = Source.NONE;
         return Double.NaN;
+    }
+
+    /**
+     * Adds this loop's change in Pinpoint-minus-IMU to the drift sum (only while not turning) and,
+     * at the end of each window, distrusts and realigns a Pinpoint drifting too fast.
+     */
+    private void checkDrift(double pinpointRad, double imuRad, double nowSec) {
+        if (!Double.isFinite(nowSec)) return;
+        double diff = wrap(pinpointRad - imuRad);
+        if (Double.isNaN(driftLastSec) || nowSec - driftLastSec > DRIFT_MAX_GAP_SEC
+                || nowSec <= driftLastSec) {
+            startDriftWindow(nowSec, diff, imuRad);
+            return;
+        }
+        double dt = nowSec - driftLastSec;
+        double step = wrap(diff - driftLastDiffRad);
+        double turnRateDeg = Math.abs(Math.toDegrees(wrap(imuRad - driftLastImuRad))) / dt;
+        driftLastSec = nowSec;
+        driftLastDiffRad = diff;
+        driftLastImuRad = imuRad;
+        if (Math.abs(Math.toDegrees(step)) > DRIFT_STEP_MAX_DEG) {
+            startDriftWindow(nowSec, diff, imuRad); // a jump: the jump check's job
+            return;
+        }
+        if (turnRateDeg < Constants.HEADING_DRIFT_MAX_TURN_DEG_PER_SEC) driftSumRad += step;
+        double windowSec = nowSec - driftWindowStartSec;
+        if (windowSec < Constants.HEADING_DRIFT_WINDOW_SEC) return;
+        double rateDeg = Math.toDegrees(driftSumRad) / windowSec;
+        if (Math.abs(rateDeg) > Constants.HEADING_DRIFT_MAX_DEG_PER_SEC) {
+            // The Pinpoint drifted by driftSumRad against the IMU: take it out of the offset and
+            // write the IMU-based heading back to the Pinpoint.
+            imuOffset = wrap(imuOffset - driftSumRad);
+            driftEventDeg = Math.toDegrees(driftSumRad);
+            pinpointTrusted = false;
+            agreeLoops = 0;
+            realignWrites = 0;
+            realignCooldown = 0;
+            requestRealign(wrap(imuRad + imuOffset));
+        }
+        startDriftWindow(nowSec, diff, imuRad);
+    }
+
+    private void startDriftWindow(double nowSec, double diffRad, double imuRad) {
+        driftWindowStartSec = nowSec;
+        driftSumRad = 0;
+        driftLastSec = nowSec;
+        driftLastDiffRad = diffRad;
+        driftLastImuRad = imuRad;
+    }
+
+    private void restartDriftWindow() {
+        driftLastSec = Double.NaN;
+        driftSumRad = 0;
+    }
+
+    /**
+     * If the Pinpoint was just distrusted for slow drift: how far (deg) it drifted from the IMU in
+     * that window, else NaN. Its realign request is in {@link #takeRealignRequest}. Each event
+     * is returned once.
+     */
+    public double takeDriftDeg() {
+        double d = driftEventDeg;
+        driftEventDeg = Double.NaN;
+        return d;
     }
 
     private void requestRealign(double headingRad) {

@@ -9,6 +9,8 @@ import org.firstinspires.ftc.teamcode.Constants;
 public enum TurretDirection {
     /** Straight forward, toward the intake: the normal match-start position (0.23). */
     FORWARD(0.0),
+    /** 90 deg right (clockwise, servo ~0.45): Primary Garden Triple, which starts sideways. */
+    RIGHT(-90.0),
     /**
      * Straight back (rear). -180 deg = turned clockwise, which is inside the turret's travel
      * (servo ~0.67); +180 (counter-clockwise) would be past the 90 deg left limit.

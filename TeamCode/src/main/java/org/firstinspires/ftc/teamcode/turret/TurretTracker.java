@@ -47,9 +47,16 @@ import org.firstinspires.ftc.teamcode.launcher.LaunchTuning;
  * <p>{@link #getAimAngleDeg()} is the estimated goal direction; the turret is commanded to the
  * goal direction plus {@link #getLeadDeg()}.
  *
- * <p>Until a target has been seen (or the turret moved manually) the turret holds its starting
- * position. The servo has no position feedback, so the last commanded angle is used as the
- * turret's angle.
+ * <p><b>Odometry aim</b> ({@link #setFieldAim}, each loop before {@link #update}): the goal
+ * direction comes from the robot's field position (FieldAim) plus a correction (the field
+ * bias). The Limelight, when it sees the target, adjusts the bias instead of the aim, and so do
+ * the manual and search sticks; the bias stays when the target leaves view, so it keeps covering
+ * odometry error, and it resets when the goal changes (midline crossed). The turret never waits
+ * for a target, holds or goes home: with no target in view it aims from odometry (ODOMETRY).
+ *
+ * <p>Without odometry aim, until a target has been seen (or the turret moved manually) the
+ * turret holds its starting position. The servo has no position feedback, so the last
+ * commanded angle is used as the turret's angle.
  */
 public class TurretTracker {
     public enum State {
@@ -66,7 +73,9 @@ public class TurretTracker {
         /** Operator is turning the turret with the stick. */
         MANUAL,
         /** Limelight not sending data: back at the home position, waiting for it to return. */
-        LIMELIGHT_LOST
+        LIMELIGHT_LOST,
+        /** No target in view: aiming from the field position plus the last correction. */
+        ODOMETRY
     }
 
     private final double minAngleDeg;
@@ -97,6 +106,12 @@ public class TurretTracker {
     private double targetNotSeenSec = 0;
     /** How long the manual stick has been pushing the turret against a limit (s). */
     private double manualAtLimitSec = 0;
+    // Odometry aim (setFieldAim).
+    private boolean fieldAimValid = false;
+    private double fieldBearingDeg = Double.NaN;
+    private int fieldGoalId = Integer.MIN_VALUE;
+    /** Correction (deg) added to the odometry goal direction: Limelight / stick adjustments. */
+    private double fieldBiasDeg = 0;
 
     /** @param startPosition servo position the turret is at when tracking starts */
     public TurretTracker(double startPosition) {
@@ -131,6 +146,27 @@ public class TurretTracker {
     }
 
     /**
+     * Servo position for a turret angle, using whichever equivalent angle (+/-360) is within the
+     * turret's travel and closest to nearDeg; NaN if the angle is in the unreachable gap.
+     */
+    public static double reachablePosition(double angleDeg, double nearDeg) {
+        if (!Double.isFinite(angleDeg)) return Double.NaN;
+        double a = positionToAngle(Constants.TURRET_MIN_POSITION);
+        double b = positionToAngle(Constants.TURRET_MAX_POSITION);
+        double lo = Math.min(a, b);
+        double hi = Math.max(a, b);
+        double best = Double.NaN;
+        for (int k = -2; k <= 2; k++) {
+            double candidate = angleDeg + 360.0 * k;
+            if (candidate >= lo && candidate <= hi && (Double.isNaN(best)
+                    || Math.abs(candidate - nearDeg) < Math.abs(best - nearDeg))) {
+                best = candidate;
+            }
+        }
+        return Double.isNaN(best) ? Double.NaN : angleToPosition(best);
+    }
+
+    /**
      * Call after the Pinpoint heading is reset (or jumps for any other reason) so the jump is
      * not treated as the robot turning.
      */
@@ -150,6 +186,23 @@ public class TurretTracker {
         this.forwardIps = Double.isFinite(forwardIps) ? forwardIps : 0;
         this.leftIps = Double.isFinite(leftIps) ? leftIps : 0;
         this.goalDistanceIn = distanceIn;
+    }
+
+    /**
+     * Odometry aim for the next {@link #update} (see the class comment). Call every loop;
+     * valid = false (pose unknown) goes back to Limelight-only tracking from where it is.
+     *
+     * @param valid      the bearing is known this loop
+     * @param bearingDeg goal direction from the field position (deg, robot frame, CCW+)
+     * @param goalId     which goal (FieldAim.getGoalId()); a change resets the correction
+     */
+    public void setFieldAim(boolean valid, double bearingDeg, int goalId) {
+        fieldAimValid = valid && Double.isFinite(bearingDeg);
+        fieldBearingDeg = bearingDeg;
+        if (fieldAimValid && goalId != fieldGoalId) {
+            fieldGoalId = goalId;
+            fieldBiasDeg = 0; // the correction was for the other goal
+        }
     }
 
     /**
@@ -237,13 +290,21 @@ public class TurretTracker {
         // Where the turret is now relative to the field direction it pointed last loop.
         double turretNowDeg = commandedDeg - rotationDeg;
         if (hasAim) aimDeg -= rotationDeg;
+        // Odometry aim: the goal direction comes from the field position (it already includes
+        // this loop's turn and motion), plus the correction learned from the Limelight.
+        boolean fieldAim = fieldAimValid;
+        if (fieldAim) {
+            aimDeg = fieldBearingDeg + fieldBiasDeg;
+            hasAim = true;
+        }
 
         // Launch on the move: the goal direction also changes as the robot moves sideways to it.
         // For a goal at bearing b and distance d (robot frame, x forward, y left), moving at
-        // (vf, vl) turns the bearing at (sin(b) * vf - cos(b) * vl) / d rad/s.
+        // (vf, vl) turns the bearing at (sin(b) * vf - cos(b) * vl) / d rad/s. (Not needed with
+        // odometry aim: the bearing is worked out from the position every loop.)
         boolean motionKnown = LaunchTuning.LOTM_ENABLED && Double.isFinite(goalDistanceIn)
                 && goalDistanceIn >= Constants.LOTM_MIN_DISTANCE_IN;
-        if (hasAim && motionKnown) {
+        if (hasAim && motionKnown && !fieldAim) {
             double b = Math.toRadians(aimDeg);
             double rateRad = (Math.sin(b) * forwardIps - Math.cos(b) * leftIps) / goalDistanceIn;
             aimDeg += Math.toDegrees(rateRad) * dtSec;
@@ -283,6 +344,7 @@ public class TurretTracker {
             }
             aimDeg = wantedDeg - leadDeg;
             hasAim = true;
+            if (fieldAim) fieldBiasDeg = wrap180(aimDeg - fieldBearingDeg); // stick trims it
             visionHoldoffSec = Constants.TURRET_VISION_SETTLE_SEC;
             state = State.MANUAL;
         } else if (visionUsable) {
@@ -296,6 +358,8 @@ public class TurretTracker {
             if (Math.abs(residualDeg) < Constants.TURRET_TX_DEADBAND_DEG) residualDeg = 0;
             aimDeg = baseDeg + Constants.TURRET_VISION_GAIN * residualDeg;
             hasAim = true;
+            // Odometry aim: keep the Limelight's correction as the field bias.
+            if (fieldAim) fieldBiasDeg = wrap180(aimDeg - fieldBearingDeg);
             correcting = true;
             state = State.TRACKING;
         } else if (hasAim && targetVisible) {
@@ -304,7 +368,7 @@ public class TurretTracker {
             state = State.WAITING_FOR_TARGET;
             return angleToPosition(commandedDeg);
         } else {
-            state = State.HOLDING;
+            state = fieldAim ? State.ODOMETRY : State.HOLDING;
         }
 
         // Lead: the ball keeps the robot's sideways velocity v_perp (CCW+ across the line to the
@@ -389,6 +453,21 @@ public class TurretTracker {
     /** Launch-on-the-move lead (deg, CCW+) added to the goal direction in the last update. */
     public double getLeadDeg() {
         return leadDeg;
+    }
+
+    /** Odometry aim was used in the last update. */
+    public boolean isFieldAimActive() {
+        return fieldAimValid;
+    }
+
+    /** Odometry aim: goal direction from the field position (deg, robot frame), NaN if none. */
+    public double getFieldBearingDeg() {
+        return fieldAimValid ? fieldBearingDeg : Double.NaN;
+    }
+
+    /** Odometry aim: correction (deg) the Limelight / sticks added to the odometry direction. */
+    public double getFieldBiasDeg() {
+        return fieldBiasDeg;
     }
 
     /** True while the search stick is locked out (a target was seen and not lost since). */
