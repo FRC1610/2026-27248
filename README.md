@@ -1429,7 +1429,7 @@ Connect the laptop to the robot's Wi-Fi first, except where a row says otherwise
 | FTC SDK | 12.0.0 | Robot Controller app, hardware |
 | [Pedro Pathing](https://pedropathing.com/) (`revhub`, `tuning`) | 3.0.2 / 1.0.3 | Autonomous path following |
 | Pedro Ivy | 1.1.1 | Command scheduler for autonomous routines |
-| [Panels](https://panels.bylazar.com/) (`fullpanels`) | 1.0.20 | Live telemetry, graphs, tunable values |
+| [Panels](https://panels.bylazar.com/) (`fullpanels`) | 1.0.21 | Live telemetry, graphs, tunable values |
 
 Robot web addresses are listed under [Robot web interfaces](#robot-web-interfaces).
 
