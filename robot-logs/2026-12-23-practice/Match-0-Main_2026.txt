@@ -1,0 +1,31 @@
+--------- beginning of main
+12-23 19:14:14.852   967  1227 V Robocol : received command: CMD_SET_MATCH_NUMBER(15934) 0
+12-23 19:14:14.854   967  1227 V Robocol : received command: CMD_INIT_OP_MODE(15935) Main 2026
+12-23 19:14:14.888   967  1331 V RobotCore: thread: ...terminating 'OpModeThread'
+12-23 19:14:14.897   967  1240 I RobotCore: Attempting to switch to OpMode Main 2026
+12-23 19:14:14.904   967  1240 I RobotCore: ******************** START - OPMODE Main 2026 ********************
+12-23 19:14:15.109   967  1240 D HardwareMap: Clearing which device instances have been retrieved
+12-23 19:14:15.112   967  1240 D HardwareMap: Clearing which device instances have been retrieved
+12-23 19:14:15.116   967  1336 V RobotCore: thread: 'OpModeThread' starting...
+12-23 19:14:15.142   967  1263 V Robocol : sending CMD_NOTIFY_INIT_OP_MODE(8990), attempt: 0
+12-23 19:14:15.229   967  1336 I I2C     : Automatically initializing I2C device GoBildaPrismDriver (USB (embedded); module 2; bus 0; addr7=0x38)
+12-23 19:14:15.238   967  1336 I I2C     : Automatically initializing I2C device GoBildaPinpointDriver (USB (embedded); module 173; bus 2; addr7=0x31)
+12-23 19:14:15.251   967  1336 I I2C     : Automatically initializing I2C device BHI260IMU (BHI260 IMU on USB (embedded); module 173; bus 0; addr7=0x28)
+12-23 19:14:15.253   967  1336 V BHI260IMU: Suppressing I2C warnings while we check for a BHI260AP IMU
+12-23 19:14:15.256   967  1336 V BHI260IMU: Found BHI260AP IMU
+12-23 19:14:15.272   967  1336 D BHI260IMU: Firmware version: 20
+12-23 19:14:15.290   967  1336 V BHI260IMU: Suppressing I2C warnings while we check for a BHI260AP IMU
+12-23 19:14:15.294   967  1336 V BHI260IMU: Found BHI260AP IMU
+12-23 19:14:15.311   967  1336 D BHI260IMU: Firmware version: 20
+12-23 19:14:36.251   967  1227 V Robocol : received command: CMD_INIT_OP_MODE(16241) $Stop$Robot$
+12-23 19:14:36.299   967  1336 D RobotCore: User runOpModeMethod exited
+12-23 19:14:36.301   967  1336 V RobotCore: thread: ...terminating 'OpModeThread'
+12-23 19:14:36.304   967  1240 I RobotCore: Attempting to switch to OpMode $Stop$Robot$
+12-23 19:14:36.306   967  1240 I RobotCore: ******************** STOP - OPMODE /storage/emulated/0/FIRST/matchlogs/Match-0-Main_2026.txt ********************
+12-23 19:14:36.312   967  1240 D HardwareMap: Clearing which device instances have been retrieved
+12-23 19:14:36.312   967  1339 I RobotCore: saving match logcat to /storage/emulated/0/FIRST/matchlogs/Match-0-Main_2026.txt
+12-23 19:14:36.312   967  1339 I RobotCore: logging command line: exec logcat -d -T '12-23 19:14:14.000' -f '/storage/emulated/0/FIRST/matchlogs/Match-0-Main_2026.txt' -n4 -v threadtime UsbRequestJNI:S UsbRequest:S art:W ThreadPool:W System:W ExtendedExtractor:W OMXClient:W MediaPlayer:W dalvikvm:W  *:V
+12-23 19:14:36.313   967  1240 D HardwareMap: Clearing which device instances have been retrieved
+12-23 19:14:36.316   967  1342 V RobotCore: thread: 'OpModeThread' starting...
+12-23 19:14:36.342   967  1263 V Robocol : sending CMD_NOTIFY_INIT_OP_MODE(13159), attempt: 0
+12-23 19:14:36.343   967  1263 V Robocol : sending CMD_NOTIFY_RUN_OP_MODE(13161), attempt: 0
