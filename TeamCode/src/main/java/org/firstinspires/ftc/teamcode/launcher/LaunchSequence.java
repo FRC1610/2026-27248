@@ -28,6 +28,9 @@ import org.firstinspires.ftc.teamcode.Constants;
  *       recent peak, whichever is higher (the peak decays at SHOT_PEAK_DECAY_RPM_PER_SEC), so a
  *       ball fed while the flywheel is overspeed still counts. Detection (re-)arms once the
  *       flywheel is back within SHOT_REARM_RPM of its setpoint, so spin-up does not count.
+ *       With SHOT_NEEDS_BALL_PAST_BEAM, a drop only counts while a ball has passed the beam and
+ *       not been launched yet. The flywheel must also be at least SHOT_REARM_RPM below its
+ *       setpoint, so settling from an overshoot does not count.
  *   <li><b>Pre-stage:</b> if launch starts with a ball already past the beam (it coasted into
  *       the uptake while loading), the uptake first reverses it back to the beam
  *       (REVERSING, {@link #isPrestaging()}) so it gets a running start, then it is fed normally.
@@ -226,7 +229,11 @@ public class LaunchSequence {
             peakRpm = Math.max(actualRpm,
                     peakRpm - Constants.SHOT_PEAK_DECAY_RPM_PER_SEC * dtSec);
             double drop = Math.max(setpointRpm, peakRpm) - actualRpm;
-            if (shotArmed && drop > LaunchTuning.SHOT_DROP_RPM) {
+            boolean ballInUptake = ballPending || !Constants.SHOT_NEEDS_BALL_PAST_BEAM;
+            // Settling from an overshoot or a one-loop encoder spike is not a shot: a ball also
+            // pulls the flywheel below its setpoint by more than the re-arm level.
+            if (shotArmed && ballInUptake && drop > LaunchTuning.SHOT_DROP_RPM
+                    && underspeed >= LaunchTuning.SHOT_REARM_RPM) {
                 shotThisLoop = true;
                 shots++;
                 burstShots++;

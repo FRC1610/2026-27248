@@ -68,11 +68,20 @@ public final class Constants {
      * and no creep from ball 1 to 4. Contact sits ~+67 RPM over setpoint; aim was set with it.
      * Also tried: I 0 / F 22.5 never reached setpoint (~2400); I 0 / F 25 centred it but sd 26
      * and 0.32 s recovery; I 0.25 / F 25 ran ~+85 RPM fast with sd 25.
+     *
+     * 2026-12-29, flywheel with the current added mass (coast 2500 -> half speed ~0.55 s; less
+     * mass than on 2026-12-01, ~0.85 s). Launcher Tuning step test, no balls, 12.4-12.7 V, 10 runs:
+     *   mean error at 2500 / 2200 RPM: F 19.0 -27 / -24, F 20.0 +16 / -5, F 21.0 +42 / +16
+     *   (the encoder steps are ~43 RPM).
+     *   P 45, 50, 55 and 60 (F 20.0) can't be told apart: back within 50 RPM after a 300 RPM
+     *   step in 0.26-0.30 s, no more than 71 RPM overshoot.
+     * P 60 / F 20.0 is not checked with balls yet. The aim was set with contact ~+67 RPM over
+     * setpoint (P 45 / F 22.5), so recheck it at a goal.
      */
-    public static final double FLYWHEEL_PIDF_P = 45.0;
+    public static final double FLYWHEEL_PIDF_P = 60.0;
     public static final double FLYWHEEL_PIDF_I = 0.5;
     public static final double FLYWHEEL_PIDF_D = 0.0;
-    public static final double FLYWHEEL_PIDF_F = 22.5;
+    public static final double FLYWHEEL_PIDF_F = 20.0;
 
     // ---- Flywheel battery-voltage compensation (FlywheelVoltageComp, RobotHardware) ----
     /**
@@ -124,9 +133,13 @@ public final class Constants {
     public static final boolean UPTAKE_STUCK_RECOVERY_ENABLED = true;
     /**
      * A shot is detected when the flywheel falls this far below max(setpoint, recent peak) (RPM).
-     * Logged dips are 230-400 RPM, so 200 still catches every shot.
+     * Without added mass, dips were 230-400 RPM and 200 caught every shot. Added mass makes them
+     * smaller: at 200, 2 of 8 shots were caught on 2026-12-01, and on 2026-12-23 (less mass) a
+     * 186 RPM dip was missed and ran three false stuck-ball recoveries. 100 caught 28 of 28 on
+     * 2026-12-01. SHOT_REARM_RPM is lowered with it so one dip can't count twice, and
+     * SHOT_NEEDS_BALL_PAST_BEAM ignores the encoder noise it lets through.
      */
-    public static final double SHOT_DROP_RPM = 200.0;
+    public static final double SHOT_DROP_RPM = 100.0;
     /**
      * Shot drops are measured from max(setpoint, recent peak RPM), not just the setpoint, so a
      * shot taken while the flywheel is overspeed is still detected. The peak decays at this rate
@@ -139,9 +152,16 @@ public final class Constants {
     /**
      * Shot detection (re-)arms once the flywheel is back within this of its setpoint (RPM). Must
      * be below SHOT_DROP_RPM, and the feed can't start before re-arming, so this also caps
-     * LAUNCH_READY_TOLERANCE_RPM.
+     * LAUNCH_READY_TOLERANCE_RPM. A shot also needs the flywheel at least this far below its
+     * setpoint: in the 2026-12-17 replay, one-loop spikes above it counted as shots otherwise.
      */
-    public static final double SHOT_REARM_RPM = 150.0;
+    public static final double SHOT_REARM_RPM = 75.0;
+    /**
+     * A shot only counts while a ball has passed indexBeam1 and not been launched yet (it is in
+     * the uptake). With SHOT_DROP_RPM at 100 the encoder's ~43 RPM steps, or settling from an
+     * overshoot, can look like a shot while holding speed. false = any drop counts.
+     */
+    public static final boolean SHOT_NEEDS_BALL_PAST_BEAM = true;
     /**
      * The next ball is fed once the flywheel is back within this far below its setpoint (RPM)
      * after a shot. 150 (2026-11-27, "feed early"): the ball takes ~0.45 s from feed start to

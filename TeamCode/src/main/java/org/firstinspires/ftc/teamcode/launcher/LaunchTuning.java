@@ -8,7 +8,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Live-tunable launcher values for Main 2026, editable in Panels > Configurables
+ * Live-tunable launcher values for Main 2026 and Launcher Tuning, editable in Panels > Configurables
  * (http://192.168.43.1:8001) while the OpMode runs. Defaults come from {@link Constants}.
  *
  * <p>Panels edits are static: they persist across OpMode runs until the Robot Controller app
@@ -99,7 +99,15 @@ public final class LaunchTuning {
     public static double LOTM_LEAD_GAIN = Constants.LOTM_LEAD_GAIN;
     public static double LOTM_MAX_LEAD_DEG = Constants.LOTM_MAX_LEAD_DEG;
 
-    /** Current values, in a fixed order (for logs and change detection). */
+    // ---- Step test (Launcher Tuning, gamepad1 X; not used by Main 2026) ----
+    /** Size of the step down from FLYWHEEL_RPM and back up (RPM). */
+    public static double STEP_DROP_RPM = 300;
+    public static double STEP_SPINUP_HOLD_SEC = 4.0;
+    public static double STEP_LOW_HOLD_SEC = 2.0;
+    public static double STEP_RECOVER_HOLD_SEC = 3.0;
+    public static double STEP_COAST_SEC = 5.0;
+
+    /** Current launch values (not the STEP_* ones), in a fixed order (for logs and change detection). */
     public static Map<String, Double> values() {
         Map<String, Double> m = new LinkedHashMap<>();
         m.put("FLYWHEEL_RPM", FLYWHEEL_RPM);

@@ -1613,7 +1613,7 @@ Poses: `auto-paths/Primary-Garden-Path.pp.json`.
 ## TeleOp automations
 - **Launch sequence (hold A):**
   - stages a ball at the beam, waits for the flywheel to reach speed, and feeds;
-  - detects each shot by the flywheel RPM dip;
+  - detects each shot by the flywheel RPM dip (more than 100 RPM, `SHOT_DROP_RPM`), counted only while a ball has passed the beam and not been launched yet;
   - reverses and re-pushes a stuck ball (no shot 0.7 s after the ball passes the beam, `UPTAKE_STUCK_TIMEOUT_SEC`);
   - pulses the intake in reverse when the next ball doesn't reach the beam within 1 s: a gentle pulse first (−0.4 for 0.15 s), then stronger ones (−0.6 for 0.2 s, `INTAKE_UNJAM_STRONG_POWER`), up to 3 per ball;
   - the first shot after spin-up waits until the flywheel is within 50 RPM of the setpoint.
@@ -1631,6 +1631,9 @@ Poses: `auto-paths/Primary-Garden-Path.pp.json`.
 ## Tuning
 - **Panels > Configurables:** `LaunchTuning` (flywheel P/I/D/F, RPM, uptake speeds, launch timings). Changes take effect immediately; INIT telemetry warns when any value differs from its default.
 - **Make changes permanent:** copy tuned values into the defaults in `LaunchTuning.java` / `Constants.java`.
+- **Flywheel step test (Launcher Tuning OpMode, gamepad1 X, no balls):** spins up 0 → 2500 RPM and holds 4 s, steps down 300 RPM for 2 s, back up for 3 s (like recovering from a shot), then coasts with power off for 5 s. X or A aborts. The uptake and intake stay off.
+  - Edit `FLYWHEEL_P` / `I` / `D` / `F` under `LaunchTuning` in Panels between tests: the same values Main 2026 uses, and the only place to change them. The Driver Station shows the gains in use (`Applied PIDF`). As in Main 2026, the hub gets them scaled by 11.7 V / battery volts, so the values carry over. The step size and hold times are there too (`STEP_*`), and the test speed is `FLYWHEEL_RPM`.
+  - Summarise the log on a computer: `python tools/flywheel_step_report.py launcher_<time>.csv` gives spin-up and recovery times, overshoot, steady error, and the coast-down (compare it before and after a flywheel mass change).
 - **Pedro Pathing:** constants are in `pedro/Constants.java`; tuning OpModes are in `pedro/`.
 
 ## Logs on the robot
@@ -1653,7 +1656,7 @@ robot-relative, counter-clockwise positive, 0 = forward.
 | `shots_primary_garden_<time>.csv`, `launch_events_primary_garden_<time>.csv` | Primary Garden Triple | Same as Full Auto |
 | `shots_auto_<time>.csv`, `launch_events_auto_<time>.csv` | Launch Four Auto | Same format |
 | `heading_log.csv` | All OpModes (appended) | Heading events: start/end, auto handoff, resets, Pinpoint dropouts |
-| `launcher_<time>.csv` | Launcher Tuning | One row per loop of the flywheel tuning OpMode |
+| `launcher_<time>.csv` | Launcher Tuning | One row per loop of the flywheel tuning OpMode; step-test rows have `test`, `phase` and `phase_s` |
 
 ### Reviewing a match
 
