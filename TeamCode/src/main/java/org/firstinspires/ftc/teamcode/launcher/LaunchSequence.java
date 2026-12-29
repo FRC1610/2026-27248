@@ -252,7 +252,10 @@ public class LaunchSequence {
             // the flywheel is within FIRST_SHOT_READY_TOLERANCE_RPM.
             double readyTolerance = recoveringFromShot ? LaunchTuning.LAUNCH_READY_TOLERANCE_RPM
                     : LaunchTuning.FIRST_SHOT_READY_TOLERANCE_RPM;
-            if (shotArmed && underspeed <= readyTolerance) {
+            // After a shot this doesn't wait for detection to re-arm (SHOT_REARM_RPM): that happens
+            // while the ball travels, well before it can reach the flywheel.
+            if (!shotThisLoop && (shotArmed || recoveringFromShot)
+                    && underspeed <= readyTolerance) {
                 flywheelReady = true; // latched until the next shot (ignores speed-reading noise)
             }
         } else {

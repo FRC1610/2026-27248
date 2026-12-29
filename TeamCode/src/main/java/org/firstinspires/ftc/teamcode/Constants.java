@@ -152,7 +152,7 @@ public final class Constants {
     /**
      * Shot detection (re-)arms once the flywheel is back within this of its setpoint (RPM). Must
      * be below SHOT_DROP_RPM, and the feed can't start before re-arming, so this also caps
-     * LAUNCH_READY_TOLERANCE_RPM. A shot also needs the flywheel at least this far below its
+     * LAUNCH_FIRST_READY_TOLERANCE_RPM. A shot also needs the flywheel at least this far below its
      * setpoint: in the 2026-12-17 replay, one-loop spikes above it counted as shots otherwise.
      */
     public static final double SHOT_REARM_RPM = 75.0;
@@ -169,8 +169,14 @@ public final class Constants {
      * -57/+71 of setpoint. Check contact_underspeed_rpm in shots_*.csv.
      * 75 (2026-11-29, P 35): at 150 the 2nd ball of each burst fed at 2357 RPM (143 under);
      * at 75 the lowest feed was 2443 (mean 2446 -> 2492) with the same ~1.13 s shot interval.
+     * 200 (2026-12-29, P 60 / F 20, added mass), for speed: at 75 the uptake stopped at the beam
+     * and restarted for most balls (0.68 s between shots; 0.50 s for one that never stopped).
+     * The flywheel was within 200 RPM <= 0.17 s after a shot and within 75 by 0.27 s, and the next
+     * ball can't reach it before ~0.45 s. Run that day: contact stayed within
+     * 14 RPM below setpoint. If contact_underspeed_rpm in shots_*.csv
+     * grows (e.g. on a low battery), lower this.
      */
-    public static final double LAUNCH_READY_TOLERANCE_RPM = 75.0;
+    public static final double LAUNCH_READY_TOLERANCE_RPM = 200.0;
     /**
      * The first ball after the flywheel starts (no shot yet, e.g. a spin-up from rest) is fed
      * only once the flywheel is within this far below its setpoint (RPM). Feeding at
@@ -191,7 +197,10 @@ public final class Constants {
      * Intake nudge: a ball can block indexBeam1 without touching the uptake rollers yet. While
      * feeding (or pushing) with the ball still in the beam, after LAUNCH_NUDGE_DELAY_SEC the intake
      * runs at LAUNCH_NUDGE_INTAKE_POWER for LAUNCH_NUDGE_PULSE_SEC to push it onto the rollers;
-     * repeated (delay, pulse, delay, ...) until the ball leaves the beam. Starting values; tune.
+     * repeated (delay, pulse, delay, ...) until the ball leaves the beam.
+     * Keep the delay at 0.25: at 0.15 (2026-12-29) nearly every ball was nudged, which also pushed
+     * the next ball up early. It then stopped in or at the uptake (up to 1.5 s between shots), and
+     * once two balls launched ~0.1 s apart and counted as one.
      */
     public static final double LAUNCH_NUDGE_DELAY_SEC = 0.25;
     public static final double LAUNCH_NUDGE_PULSE_SEC = 0.15;
