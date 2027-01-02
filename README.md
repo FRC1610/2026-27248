@@ -1597,7 +1597,7 @@ A separate OpMode, **Primary Garden Triple** (file `auto/PrimaryGardenTriple.jav
 **Setup:** place the robot at (82.75, 134) (blue coordinates) with the **intake facing the drivers**. Pressing INIT turns the turret 90° right, to face the goal. The robot faces that way for the whole auto.
 
 1. Launch the preloads.
-2. Drive straight into the garden with the intake on; the robot stays at the end for 0.5 s (`GARDEN_DWELL_MS`) with the intake still running, then the intake stops (3.5 s cutoff on the path). Drive back to the start with the turret still 90° right.
+2. Drive straight into the garden at up to half speed (`GARDEN_MAX_PATH_SPEED`) with the intake on; the robot stays at the end for 0.5 s (`GARDEN_DWELL_MS`) with the intake still running, then the intake stops (3.5 s cutoff on the path). Drive back to the start with the turret still 90° right.
 3. Wait for the Limelight to see the target, then launch.
 4. Collect flower 1 (same flower safety measures as Full Auto, 1.5 s at the flower) and drive back to (82.75, 133). The wedge goes up 0.25 s after leaving the flower.
 5. Wait for the target again, then launch.

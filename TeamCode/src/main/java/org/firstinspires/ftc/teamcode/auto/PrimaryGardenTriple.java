@@ -96,6 +96,11 @@ public class PrimaryGardenTriple extends LinearOpMode {
     private static final double GARDEN_FOLLOW_TIMEOUT_MS = 3_500;
     /** Stay at the end of the garden path this long (ms) with the intake still running. */
     private static final double GARDEN_DWELL_MS = 500;
+    /**
+     * Garden path top speed, fraction of the max achievable (0.5 = ~40 in/s). For the whole path:
+     * Pedro only coasts down to this limit, so starting it halfway would barely slow the robot.
+     */
+    private static final double GARDEN_MAX_PATH_SPEED = 0.5;
     /** Garden path: it may finish over the last this fraction (0.05 of 51 in = 2.5 in). */
     private static final double GARDEN_PARAMETRIC_T = 0.05;
     /**
@@ -765,13 +770,13 @@ public class PrimaryGardenTriple extends LinearOpMode {
     }
 
     /**
-     * Poses from auto-paths/Primary-Garden-Path.pp.json (garden X 133.5 since 2027-01-02), in blue coordinates; for
-     * red they are mirrored (pose()). The robot faces the drivers (heading 0) all the way.
+     * Poses from auto-paths/Primary-Garden-Path.pp.json (garden X 134 since 2027-01-02), in blue
+     * coordinates; for red they are mirrored (pose()). The robot faces the drivers (heading 0) all the way.
      */
     private void buildPoses(boolean red) {
         primaryStart = pose(82.75, 134, 0, red);
-        primaryStarttoGarden = pose(133.5, 134, 0, red);
-        primaryGardentoStartStart = pose(133.5, 134, 0, red);
+        primaryStarttoGarden = pose(134, 134, 0, red);
+        primaryGardentoStartStart = pose(134, 134, 0, red);
         primaryGardentoStart = pose(82.75, 134, 0, red);
         primaryStarttoFlower1StagingStart = pose(82.75, 134, 0, red);
         primaryStarttoFlower1Staging = pose(118, 94.75, 0, red);
@@ -786,13 +791,14 @@ public class PrimaryGardenTriple extends LinearOpMode {
 
     /**
      * Into the garden, allowed to finish a little short of the end pose (balls or the wall can
-     * stop the robot there), as for the flowers but at full speed.
+     * stop the robot there), as for the flowers, at up to GARDEN_MAX_PATH_SPEED.
      */
     public Path primaryStarttoGarden() {
         ForesightConfig fc = org.firstinspires.ftc.teamcode.pedro.Constants.foresightConfig;
         return Paths.line(primaryStart, primaryStarttoGarden)
                 .linear(primaryStart, primaryStarttoGarden)
-                .with(fc.parametricTConstraint.at(GARDEN_PARAMETRIC_T),
+                .with(fc.maxPathSpeed.at(GARDEN_MAX_PATH_SPEED),
+                        fc.parametricTConstraint.at(GARDEN_PARAMETRIC_T),
                         fc.timeoutConstraint.at(Constants.FLOWER_INTAKE_END_TIMEOUT_MS),
                         fc.translationalConstraint.at(Constants.FLOWER_INTAKE_TRANSLATIONAL_IN));
     }
