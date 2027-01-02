@@ -16,6 +16,7 @@ To pull fresh logs over USB or Wi-Fi:
 |---|---|---|
 | `launch_events_fullauto_<stamp>.csv` | Full Auto | Auto mode, launches, turret states, Limelight (VISION), paths, failsafe |
 | `shots_fullauto_<stamp>.csv` | Full Auto | One row per shot |
+| `launch_events_primary_garden_<stamp>.csv`, `shots_primary_garden_<stamp>.csv` | Primary Garden Triple | Same as the two Full Auto files, plus the garden trip (GARDEN_ events) |
 | `main_<stamp>.csv` | Main 2026 | One row per TeleOp loop (flywheel, uptake, heading, turret, pose, Limelight) |
 | `launch_events_<stamp>.csv` | Main 2026 | TeleOp events (tracking toggles, launches, pinpoint faults) |
 | `shots_<stamp>.csv` | Main 2026 | One row per TeleOp shot |
@@ -75,3 +76,31 @@ Tuning for the added mass, 2500 RPM, no goal and no auto.
 | 152645 | Main 2026 | P 60 / F 20, ready tolerance 75 RPM: 0.68 s typical gap between balls |
 | 153504 | Main 2026 | Ready tolerance 200 RPM, nudge delay 0.15 s (not kept): balls bunched up, and two launched together counted as one |
 | 154400 | Main 2026 | Final settings, ready tolerance 200 RPM, nudge delay 0.25 s: 0.55 s typical gap, 24 of 24 shots counted |
+
+## 2027-01-02 practice
+
+Blue Scoring start, 2425 RPM in every auto. The other programmer's ballistic test logs are not
+included. Commits are matched to runs by time, since the logs don't name the build.
+
+| File stamp | OpMode | Shots | Notes |
+|---|---|---|---|
+| 101235–102754 | Main 2026 | 235 | Five runs; `102754` had 25 uptake unjams in 103 shots |
+| 105001, 105122 | Full Auto (Primary) | 4, 12 | Before the aim and shot spacing fix (611fa12): 0.53 s typical gap, 0.35 s shortest. `105001` stopped early |
+| 105235 | Main 2026 | 4 | Short run after auto |
+| 110906 | Full Auto (Primary) | 12 | First run with the fix |
+| 111106 | Full Auto (Primary) | 12 | Limelight sent nothing for the whole auto; every launch aimed from odometry after the 1.5 s timeout |
+| 115045, 115134 | Primary Garden Triple | 4, 4 | Still on the old launch settings; stopped while waiting for the target |
+| 115927 | Primary Garden Triple | 7 | Stopped during launch 2, after an intake jam |
+| 120018 | Primary Garden Triple | 5 | Waited 10.0 s for the target; launch 2 fired 1, flower skipped |
+| 120533 | Primary Garden Triple | 6 | First at half speed into the garden. Waited 6.5 s; launch 2 fired 2, flower skipped |
+| 120940 | Primary Garden Triple | 8 | First after the intake stayed on for the drive back (b246b3a). Waited 3.6 s; intake jam; park timeout at the flower |
+| 121102 | Primary Garden Triple | 12 | Waited 3.3 s; last shot at 25.5 s |
+| 121252, 121400 | Primary Garden Triple | 4, 4 | Stopped during the garden trip |
+| 121514 | Primary Garden Triple | 12 | Waited 2.1 s; last shot at 25.4 s |
+| 121925 | Primary Garden Triple | 12 | No real wait; launch 3 done at 24.0 s |
+| 122416 | Primary Garden Triple | 11 | Waited 1.9 s; intake jam in launch 3, park timeout before the last ball |
+| 122455 | Main 2026 | 108 | Battery down to 8.3 V, 33 Pinpoint dropouts, 19 uptake unjams |
+
+With the fix, the typical gap between shots was 0.70 s (shortest 0.52 s), and the turret was within
+2° of the target before the first ball whenever the camera saw it. During the waits for the target
+the camera was working but saw no tags; the cause isn't known.
