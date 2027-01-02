@@ -31,6 +31,10 @@ import org.firstinspires.ftc.teamcode.Constants;
  *       With SHOT_NEEDS_BALL_PAST_BEAM, a drop only counts while a ball has passed the beam and
  *       not been launched yet. The flywheel must also be at least SHOT_REARM_RPM below its
  *       setpoint, so settling from an overshoot does not count.
+ *   <li><b>Second ball in the uptake:</b> a ball can pass the beam before the one ahead of it is
+ *       launched. It is remembered and becomes the pending ball after that shot, so its own shot
+ *       counts too. If it then doesn't launch and reversing doesn't bring it back to the beam, it
+ *       is forgotten (the two balls launched together and counted as one shot).
  *   <li><b>Pre-stage:</b> if launch starts with a ball already past the beam (it coasted into
  *       the uptake while loading), the uptake first reverses it back to the beam
  *       (REVERSING, {@link #isPrestaging()}) so it gets a running start, then it is fed normally.
@@ -79,6 +83,18 @@ public class LaunchSequence {
     private State state = State.IDLE;
     private boolean beamWasBlocked;
     private boolean ballPending = false;
+    /** Balls that passed the beam behind the pending one, still to be launched. */
+    private int ballsBehindPending = 0;
+    /** The pending ball was one of ballsBehindPending: it may already have left with that shot. */
+    private boolean pendingWasBehind = false;
+    /**
+     * The pending ball was fed past the beam in this launch and nothing has reversed since. Only
+     * then is another ball at the beam a second one: a ball that coasted past while loading can
+     * roll back to the beam and pass it twice (2026-12-10 logs).
+     */
+    private boolean pendingFedForward = false;
+    /** A second ball reached the beam while pendingFedForward. */
+    private boolean secondBallAtBeam = false;
     private boolean shotArmed = false;
     private boolean flywheelReady = false;
     /** Recent peak flywheel RPM, decaying at SHOT_PEAK_DECAY_RPM_PER_SEC (shot detection). */
@@ -211,11 +227,25 @@ public class LaunchSequence {
 
     private State step(boolean beamBlocked, boolean launchActive, boolean intakeForward,
                        double setpointRpm, double actualRpm, double dtSec) {
+        boolean feedingForward = launchActive
+                && (state == State.FEEDING || state == State.WAITING);
+        if (!feedingForward) {
+            pendingFedForward = false;
+            secondBallAtBeam = false;
+        }
+        if (!beamWasBlocked && beamBlocked) secondBallAtBeam = ballPending && pendingFedForward;
         // A ball moved past the beam into the uptake.
-        if (beamWasBlocked && !beamBlocked && !ballPending) {
-            ballPending = true;
-            ballPassedThisLoop = true;
-            feedSec = 0; // stuck timer now measures the trip from the beam to the flywheel
+        if (beamWasBlocked && !beamBlocked) {
+            if (!ballPending) {
+                ballPending = true;
+                pendingWasBehind = false;
+                pendingFedForward = feedingForward;
+                ballPassedThisLoop = true;
+                feedSec = 0; // stuck timer now measures the trip from the beam to the flywheel
+            } else if (secondBallAtBeam) {
+                ballsBehindPending++;
+            }
+            secondBallAtBeam = false;
         }
         beamWasBlocked = beamBlocked;
 
@@ -239,7 +269,10 @@ public class LaunchSequence {
                 burstShots++;
                 shotArmed = false;
                 flywheelReady = false;
-                ballPending = false;
+                // The next ball may already be in the uptake.
+                ballPending = ballsBehindPending > 0;
+                pendingWasBehind = ballPending;
+                if (ballPending) ballsBehindPending--;
                 sinceShotSec = 0;
                 peakRpm = actualRpm;
             } else if (!shotArmed && underspeed < LaunchTuning.SHOT_REARM_RPM) {
@@ -279,7 +312,7 @@ public class LaunchSequence {
 
         if (!launchActive) {
             // Releasing launch after giving up: start fresh next time.
-            if (state == State.STUCK) ballPending = false;
+            if (state == State.STUCK) forgetBalls();
             unjamsThisBall = 0;
             prestaging = false;
             if (intakeForward && !beamBlocked && !ballPending) {
@@ -309,8 +342,18 @@ public class LaunchSequence {
                 // Back at the beam: it is now a staged ball and is fed normally below (if the
                 // reverse timed out without seeing it, it stays pending and is fed from there).
                 prestaging = false;
-                if (beamBlocked) ballPending = false;
+                if (beamBlocked) {
+                    // With two balls inside, it is the rear one that came back.
+                    if (ballsBehindPending > 0) ballsBehindPending--;
+                    else ballPending = false;
+                }
                 state = State.WAITING;
+            } else if (pendingWasBehind && !beamBlocked) {
+                // Nothing came back: it left together with the ball ahead of it.
+                forgetBalls();
+                unjamsThisBall = 0;
+                state = State.LOADING;
+                return state;
             } else {
                 state = State.PUSHING; // stuck ball back at the beam (or reverse timed out)
                 pushSec = 0;
@@ -364,9 +407,15 @@ public class LaunchSequence {
         return state;
     }
 
-    /** Forget the pending ball (e.g. everything was reversed back out). */
-    public void clearPendingBall() {
+    private void forgetBalls() {
         ballPending = false;
+        pendingWasBehind = false;
+        ballsBehindPending = 0;
+    }
+
+    /** Forget the balls in the uptake (e.g. everything was reversed back out). */
+    public void clearPendingBall() {
+        forgetBalls();
         unjamsThisBall = 0;
         prestaging = false;
         intakeReversing = false;

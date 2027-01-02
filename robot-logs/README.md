@@ -1,7 +1,8 @@
 # Robot logs
 
 Copies of the CSV logs from the Control Hub (`/sdcard/FIRST/data/`), kept so competition
-matches can be reviewed without connecting to the robot. One folder per event.
+matches and practice can be reviewed without connecting to the robot. One folder per event or
+practice day.
 
 To pull fresh logs over USB or Wi-Fi:
 
@@ -18,6 +19,7 @@ To pull fresh logs over USB or Wi-Fi:
 | `main_<stamp>.csv` | Main 2026 | One row per TeleOp loop (flywheel, uptake, heading, turret, pose, Limelight) |
 | `launch_events_<stamp>.csv` | Main 2026 | TeleOp events (tracking toggles, launches, pinpoint faults) |
 | `shots_<stamp>.csv` | Main 2026 | One row per TeleOp shot |
+| `launcher_<stamp>.csv` | Launcher Tuning | One row per loop, with step-test phases; summarise with `python tools/flywheel_step_report.py <file>` |
 | `heading_log_<date>.csv` | Both | That day's rows of the robot's `heading_log.csv`: auto start/end, handoff, Pinpoint dropouts |
 
 `<stamp>` is `yyyyMMdd_HHmmss` on the Control Hub clock. A match is a `fullauto` file followed
@@ -46,3 +48,30 @@ Every match TeleOp ran the full ~2 minutes (112–121 s logged).
 `heading_log_20261205.csv` is kept whole: it has the whole day's rows, pit tests included.
 
 The (0, 0) handoff is fixed in commit 0fbd814.
+
+## 2026-12-10 practice
+
+One 20-minute Main 2026 run (`202541`), on code from before the odometry turret aim. The turret
+didn't switch goals at midfield because that feature wasn't installed yet.
+
+## 2026-12-17 practice
+
+Eight Main 2026 runs, the first with odometry turret aim. Goal switching at midfield worked. The
+Pinpoint heading drifted against the IMU, worst in `195659` and `202300` (177° in 5 min, standing
+still). The slow-drift check in commit 3bcc1d2 came from these logs.
+
+## 2026-12-23 practice
+
+Main 2026 with added flywheel mass and the old gains (P 45 / F 22.5). `190928` is the run with
+shots. `heading_log.csv` is the robot's whole file, not just that day.
+
+## 2026-12-29 flywheel
+
+Tuning for the added mass, 2500 RPM, no goal and no auto.
+
+| File stamp | OpMode | What was tested |
+|---|---|---|
+| 151717 | Launcher Tuning | 10 step tests without balls: F 19 / 20 / 21 and P 45 / 50 / 55 / 60 |
+| 152645 | Main 2026 | P 60 / F 20, ready tolerance 75 RPM: 0.68 s typical gap between balls |
+| 153504 | Main 2026 | Ready tolerance 200 RPM, nudge delay 0.15 s (not kept): balls bunched up, and two launched together counted as one |
+| 154400 | Main 2026 | Final settings, ready tolerance 200 RPM, nudge delay 0.25 s: 0.55 s typical gap, 24 of 24 shots counted |

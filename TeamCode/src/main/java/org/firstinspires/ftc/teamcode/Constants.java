@@ -47,7 +47,8 @@ public final class Constants {
 
     // ---- Flywheel: goBILDA 5203 Yellow Jacket 6000 RPM (1:1), direct drive to the flywheel ----
     public static final double FLYWHEEL_TICKS_PER_REV = 28.0;
-    public static final double FLYWHEEL_DEFAULT_RPM = 2500.0;
+    /** Setpoint for Main 2026 and the autos. 2450 since 2027-01-02 (was 2500); check at a goal. */
+    public static final double FLYWHEEL_DEFAULT_RPM = 2450.0;
     public static final double FLYWHEEL_MAX_RPM = 6000.0;
     public static final double FLYWHEEL_RPM_STEP = 25.0;
     /**
@@ -75,8 +76,9 @@ public final class Constants {
      *   (the encoder steps are ~43 RPM).
      *   P 45, 50, 55 and 60 (F 20.0) can't be told apart: back within 50 RPM after a 300 RPM
      *   step in 0.26-0.30 s, no more than 71 RPM overshoot.
-     * P 60 / F 20.0 is not checked with balls yet. The aim was set with contact ~+67 RPM over
-     * setpoint (P 45 / F 22.5), so recheck it at a goal.
+     * With balls that day (Main 2026, 2500 RPM, ~12 V, 63 shots): mean contact +34 RPM over
+     * setpoint, lowest 14 RPM under. Not checked at a goal or in an auto yet. The aim was set at
+     * 2500 RPM with contact ~+67 RPM over setpoint (P 45 / F 22.5), so recheck it.
      */
     public static final double FLYWHEEL_PIDF_P = 60.0;
     public static final double FLYWHEEL_PIDF_I = 0.5;
