@@ -47,8 +47,8 @@ public final class Constants {
 
     // ---- Flywheel: goBILDA 5203 Yellow Jacket 6000 RPM (1:1), direct drive to the flywheel ----
     public static final double FLYWHEEL_TICKS_PER_REV = 28.0;
-    /** Setpoint for Main 2026 and the autos. 2450 since 2027-01-02 (was 2500); check at a goal. */
-    public static final double FLYWHEEL_DEFAULT_RPM = 2450.0;
+    /** Setpoint for Main 2026 and the autos. 2425 since 2027-01-02 (was 2500, then 2450). */
+    public static final double FLYWHEEL_DEFAULT_RPM = 2425.0;
     public static final double FLYWHEEL_MAX_RPM = 6000.0;
     public static final double FLYWHEEL_RPM_STEP = 25.0;
     /**
@@ -140,8 +140,12 @@ public final class Constants {
      * 186 RPM dip was missed and ran three false stuck-ball recoveries. 100 caught 28 of 28 on
      * 2026-12-01. SHOT_REARM_RPM is lowered with it so one dip can't count twice, and
      * SHOT_NEEDS_BALL_PAST_BEAM ignores the encoder noise it lets through.
+     * 130 (2027-01-02): at 2425 RPM a 3-step encoder flicker (2314, 110 under) counted as a shot
+     * in an auto, so the next ball was pulled in early and two left together. 130 needs a 4th
+     * step, and still catches all 302 Main 2026 shots of 2026-12-29 and 2027-01-02 (max 1 loop
+     * later).
      */
-    public static final double SHOT_DROP_RPM = 100.0;
+    public static final double SHOT_DROP_RPM = 130.0;
     /**
      * Shot drops are measured from max(setpoint, recent peak RPM), not just the setpoint, so a
      * shot taken while the flywheel is overspeed is still detected. The peak decays at this rate
@@ -177,8 +181,10 @@ public final class Constants {
      * ball can't reach it before ~0.45 s. Run that day: contact stayed within
      * 14 RPM below setpoint. If contact_underspeed_rpm in shots_*.csv
      * grows (e.g. on a low battery), lower this.
+     * 75 again (2027-01-02): at 200 the balls left too close together in auto (0.35-0.55 s) and
+     * were released ~150 RPM slow on average. Expect ~0.68 s between shots.
      */
-    public static final double LAUNCH_READY_TOLERANCE_RPM = 200.0;
+    public static final double LAUNCH_READY_TOLERANCE_RPM = 75.0;
     /**
      * The first ball after the flywheel starts (no shot yet, e.g. a spin-up from rest) is fed
      * only once the flywheel is within this far below its setpoint (RPM). Feeding at
@@ -275,6 +281,13 @@ public final class Constants {
      * direction) before launching anyway from where it points.
      */
     public static final double AUTO_AIM_TIMEOUT_SEC = 1.5;
+    /**
+     * An auto launch counts as aimed (and may feed) once the Limelight error is within this many
+     * degrees on AUTO_AIM_FRAMES new frames in a row. Seeing the target used to be enough:
+     * on 2027-01-02 the first balls of two launches left with the turret 4-12 deg off.
+     */
+    public static final double AUTO_AIM_TOLERANCE_DEG = 2.0;
+    public static final int AUTO_AIM_FRAMES = 2;
     /**
      * Possession safety: after the requested number of shots is detected, the launch keeps
      * loading (intake + uptake) and only finishes once the beam has seen no further ball for this

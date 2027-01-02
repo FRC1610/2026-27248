@@ -32,10 +32,10 @@ import java.util.Locale;
  * <p>Steps after {@link #start}:
  * <ol>
  *   <li><b>Swing:</b> the turret moves to the start direction (FORWARD unless given); vision is
- *       ignored for the estimated swing time (TURRET_SWING_SPEED_DEG_PER_SEC). The flywheel
+ *       ignored for the estimated swing and settling time. The flywheel
  *       spins up meanwhile.
- *   <li><b>Aim:</b> turret tracking (Limelight tx + Pinpoint heading assist) runs until it locks
- *       on the target, or AUTO_AIM_TIMEOUT_SEC passes (then it launches from where it points).
+ *   <li><b>Aim:</b> turret tracking (Limelight tx + Pinpoint heading assist) runs until it is
+ *       within AUTO_AIM_TOLERANCE_DEG of the target, or AUTO_AIM_TIMEOUT_SEC passes (then it launches from where it points).
  *       If the Limelight stops sending data, the turret returns to the start direction.
  *   <li><b>Launch:</b> tracking continues while the balls are fed.
  * </ol>
@@ -88,6 +88,8 @@ public class AutoLauncher {
     private double timeoutSec;
     private double elapsedSec;
     private double swingSec;
+    /** Time since the first update of this launch (elapsedSec includes the loop before it). */
+    private double swingElapsedSec;
     /**
      * Odometry aim (Constants.TURRET_ODOMETRY_AIM_ENABLED): the robot's field pose from
      * {@link #setFieldPose}, NaN until given. Picks the goal for the robot's half of the field.
@@ -100,6 +102,9 @@ public class AutoLauncher {
     private boolean startFromOdometry;
     private double aimSec;
     private boolean aimed;
+    /** New Limelight frames in a row within AUTO_AIM_TOLERANCE_DEG. */
+    private int onTargetFrames;
+    private long lastAimFrameNanos;
     private double loadingSec;
     /** maxShots reached: now making sure no ball is left (AUTO_EMPTY_CONFIRM_SEC). */
     private boolean confirmingEmpty;
@@ -204,6 +209,11 @@ public class AutoLauncher {
                 - TurretTracker.positionToAngle(robot.getTurretPosition()));
         swingSec = Double.isFinite(swingDeg)
                 ? swingDeg / Constants.TURRET_SWING_SPEED_DEG_PER_SEC : 0;
+        // Also let it settle: a frame taken mid-swing "corrects" an aim that was already right
+        // (2027-01-02: pulled ~9 deg off just before the first ball).
+        if (swingDeg > Constants.TURRET_TX_DEADBAND_DEG) {
+            swingSec += Constants.TURRET_VISION_SETTLE_SEC;
+        }
         tracker = new TurretTracker(startPosition, this.direction.servoPosition());
         robot.setTurretPosition(startPosition);
         sequence = new LaunchSequence(robot.isBallAtUptake());
@@ -212,6 +222,9 @@ public class AutoLauncher {
         confirmStartSec = 0;
         aimSec = 0;
         aimed = false;
+        swingElapsedSec = 0;
+        onTargetFrames = 0;
+        lastAimFrameNanos = Long.MIN_VALUE;
         loadingSec = 0;
         confirmingEmpty = false;
         confirmedEmpty = false;
@@ -264,6 +277,7 @@ public class AutoLauncher {
     public Result update(double nowSec, double dtSec, double headingRad) {
         if (result != Result.RUNNING) return result;
         elapsedSec += dtSec;
+        if (startLogged) swingElapsedSec += dtSec; // not the loop before the swing was commanded
         lastNowSec = nowSec;
         if (!startLogged) {
             startLogged = true;
@@ -283,7 +297,7 @@ public class AutoLauncher {
         }
 
         // ---- Turret: swing to the start direction, then track ----
-        boolean swingDone = elapsedSec >= swingSec;
+        boolean swingDone = swingElapsedSec >= swingSec;
         if (!swingDone) {
             robot.setTurretPosition(startPosition);
             // Vision isn't used during the swing, but log what the Limelight returns anyway.
@@ -330,12 +344,22 @@ public class AutoLauncher {
             }
             if (!aimed) {
                 aimSec += dtSec;
-                boolean locked = turretState == TurretTracker.State.TRACKING;
+                if (!targetVisible) {
+                    onTargetFrames = 0;
+                } else if (vision.getControlHubTimeStampNanos() != lastAimFrameNanos) {
+                    lastAimFrameNanos = vision.getControlHubTimeStampNanos();
+                    onTargetFrames = Math.abs(vision.getTx()) <= Constants.AUTO_AIM_TOLERANCE_DEG
+                            ? onTargetFrames + 1 : 0;
+                }
+                boolean locked = turretState == TurretTracker.State.TRACKING
+                        && onTargetFrames >= Constants.AUTO_AIM_FRAMES;
                 aimed = locked || aimSec > Constants.AUTO_AIM_TIMEOUT_SEC;
                 if (aimed) {
                     note(nowSec, "AIMED", String.format(Locale.US,
-                            "%s;aim_s=%.2f;turret_pos=%.3f", locked ? "locked" : "aim timeout",
-                            aimSec, robot.getTurretPosition()));
+                            "%s;aim_s=%.2f;turret_pos=%.3f;tx=%.2f",
+                            locked ? "locked" : "aim timeout", aimSec,
+                            robot.getTurretPosition(),
+                            targetVisible ? vision.getTx() : Double.NaN));
                 }
             }
         }
@@ -534,7 +558,7 @@ public class AutoLauncher {
     /** "SWINGING", "AIMING" or the TurretTracker state (for telemetry). */
     public String getTurretStatus() {
         if (tracker == null) return "-";
-        if (result == Result.RUNNING && elapsedSec < swingSec) return "SWINGING";
+        if (result == Result.RUNNING && swingElapsedSec < swingSec) return "SWINGING";
         if (result == Result.RUNNING && !aimed) return "AIMING (" + tracker.getState() + ")";
         return String.valueOf(tracker.getState());
     }
