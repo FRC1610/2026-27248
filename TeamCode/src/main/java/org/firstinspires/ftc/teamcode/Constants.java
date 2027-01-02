@@ -47,7 +47,8 @@ public final class Constants {
 
     // ---- Flywheel: goBILDA 5203 Yellow Jacket 6000 RPM (1:1), direct drive to the flywheel ----
     public static final double FLYWHEEL_TICKS_PER_REV = 28.0;
-    public static final double FLYWHEEL_DEFAULT_RPM = 2500.0;
+    /** Setpoint for Main 2026 and the autos. 2450 since 2027-01-02 (was 2500); check at a goal. */
+    public static final double FLYWHEEL_DEFAULT_RPM = 2450.0;
     public static final double FLYWHEEL_MAX_RPM = 6000.0;
     public static final double FLYWHEEL_RPM_STEP = 25.0;
     /**
@@ -68,11 +69,21 @@ public final class Constants {
      * and no creep from ball 1 to 4. Contact sits ~+67 RPM over setpoint; aim was set with it.
      * Also tried: I 0 / F 22.5 never reached setpoint (~2400); I 0 / F 25 centred it but sd 26
      * and 0.32 s recovery; I 0.25 / F 25 ran ~+85 RPM fast with sd 25.
+     *
+     * 2026-12-29, flywheel with the current added mass (coast 2500 -> half speed ~0.55 s; less
+     * mass than on 2026-12-01, ~0.85 s). Launcher Tuning step test, no balls, 12.4-12.7 V, 10 runs:
+     *   mean error at 2500 / 2200 RPM: F 19.0 -27 / -24, F 20.0 +16 / -5, F 21.0 +42 / +16
+     *   (the encoder steps are ~43 RPM).
+     *   P 45, 50, 55 and 60 (F 20.0) can't be told apart: back within 50 RPM after a 300 RPM
+     *   step in 0.26-0.30 s, no more than 71 RPM overshoot.
+     * With balls that day (Main 2026, 2500 RPM, ~12 V, 63 shots): mean contact +34 RPM over
+     * setpoint, lowest 14 RPM under. Not checked at a goal or in an auto yet. The aim was set at
+     * 2500 RPM with contact ~+67 RPM over setpoint (P 45 / F 22.5), so recheck it.
      */
-    public static final double FLYWHEEL_PIDF_P = 45.0;
+    public static final double FLYWHEEL_PIDF_P = 60.0;
     public static final double FLYWHEEL_PIDF_I = 0.5;
     public static final double FLYWHEEL_PIDF_D = 0.0;
-    public static final double FLYWHEEL_PIDF_F = 22.5;
+    public static final double FLYWHEEL_PIDF_F = 20.0;
 
     // ---- Flywheel battery-voltage compensation (FlywheelVoltageComp, RobotHardware) ----
     /**
@@ -124,9 +135,13 @@ public final class Constants {
     public static final boolean UPTAKE_STUCK_RECOVERY_ENABLED = true;
     /**
      * A shot is detected when the flywheel falls this far below max(setpoint, recent peak) (RPM).
-     * Logged dips are 230-400 RPM, so 200 still catches every shot.
+     * Without added mass, dips were 230-400 RPM and 200 caught every shot. Added mass makes them
+     * smaller: at 200, 2 of 8 shots were caught on 2026-12-01, and on 2026-12-23 (less mass) a
+     * 186 RPM dip was missed and ran three false stuck-ball recoveries. 100 caught 28 of 28 on
+     * 2026-12-01. SHOT_REARM_RPM is lowered with it so one dip can't count twice, and
+     * SHOT_NEEDS_BALL_PAST_BEAM ignores the encoder noise it lets through.
      */
-    public static final double SHOT_DROP_RPM = 200.0;
+    public static final double SHOT_DROP_RPM = 100.0;
     /**
      * Shot drops are measured from max(setpoint, recent peak RPM), not just the setpoint, so a
      * shot taken while the flywheel is overspeed is still detected. The peak decays at this rate
@@ -139,9 +154,16 @@ public final class Constants {
     /**
      * Shot detection (re-)arms once the flywheel is back within this of its setpoint (RPM). Must
      * be below SHOT_DROP_RPM, and the feed can't start before re-arming, so this also caps
-     * LAUNCH_READY_TOLERANCE_RPM.
+     * LAUNCH_FIRST_READY_TOLERANCE_RPM. A shot also needs the flywheel at least this far below its
+     * setpoint: in the 2026-12-17 replay, one-loop spikes above it counted as shots otherwise.
      */
-    public static final double SHOT_REARM_RPM = 150.0;
+    public static final double SHOT_REARM_RPM = 75.0;
+    /**
+     * A shot only counts while a ball has passed indexBeam1 and not been launched yet (it is in
+     * the uptake). With SHOT_DROP_RPM at 100 the encoder's ~43 RPM steps, or settling from an
+     * overshoot, can look like a shot while holding speed. false = any drop counts.
+     */
+    public static final boolean SHOT_NEEDS_BALL_PAST_BEAM = true;
     /**
      * The next ball is fed once the flywheel is back within this far below its setpoint (RPM)
      * after a shot. 150 (2026-11-27, "feed early"): the ball takes ~0.45 s from feed start to
@@ -149,8 +171,14 @@ public final class Constants {
      * -57/+71 of setpoint. Check contact_underspeed_rpm in shots_*.csv.
      * 75 (2026-11-29, P 35): at 150 the 2nd ball of each burst fed at 2357 RPM (143 under);
      * at 75 the lowest feed was 2443 (mean 2446 -> 2492) with the same ~1.13 s shot interval.
+     * 200 (2026-12-29, P 60 / F 20, added mass), for speed: at 75 the uptake stopped at the beam
+     * and restarted for most balls (0.68 s between shots; 0.50 s for one that never stopped).
+     * The flywheel was within 200 RPM <= 0.17 s after a shot and within 75 by 0.27 s, and the next
+     * ball can't reach it before ~0.45 s. Run that day: contact stayed within
+     * 14 RPM below setpoint. If contact_underspeed_rpm in shots_*.csv
+     * grows (e.g. on a low battery), lower this.
      */
-    public static final double LAUNCH_READY_TOLERANCE_RPM = 75.0;
+    public static final double LAUNCH_READY_TOLERANCE_RPM = 200.0;
     /**
      * The first ball after the flywheel starts (no shot yet, e.g. a spin-up from rest) is fed
      * only once the flywheel is within this far below its setpoint (RPM). Feeding at
@@ -171,7 +199,10 @@ public final class Constants {
      * Intake nudge: a ball can block indexBeam1 without touching the uptake rollers yet. While
      * feeding (or pushing) with the ball still in the beam, after LAUNCH_NUDGE_DELAY_SEC the intake
      * runs at LAUNCH_NUDGE_INTAKE_POWER for LAUNCH_NUDGE_PULSE_SEC to push it onto the rollers;
-     * repeated (delay, pulse, delay, ...) until the ball leaves the beam. Starting values; tune.
+     * repeated (delay, pulse, delay, ...) until the ball leaves the beam.
+     * Keep the delay at 0.25: at 0.15 (2026-12-29) nearly every ball was nudged, which also pushed
+     * the next ball up early. It then stopped in or at the uptake (up to 1.5 s between shots), and
+     * once two balls launched ~0.1 s apart and counted as one.
      */
     public static final double LAUNCH_NUDGE_DELAY_SEC = 0.25;
     public static final double LAUNCH_NUDGE_PULSE_SEC = 0.15;
