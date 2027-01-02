@@ -51,8 +51,8 @@ import java.util.function.BooleanSupplier;
  * turret is turned 90 deg right during INIT to face the goal. Up to three launches of 4:
  * <ol>
  *   <li>Launch 1: the preloaded balls, before moving.
- *   <li>primaryStarttoGarden with the intake on for the whole path (off when it ends), then
- *       primaryGardentoStart. The turret stays turned 90 deg right.
+ *   <li>primaryStarttoGarden with the intake on for the whole path and GARDEN_DWELL_MS at its
+ *       end, then intake off and primaryGardentoStart. The turret stays turned 90 deg right.
  *   <li>Wait for the Limelight to see the target ({@link #waitForTarget(String)}), then launch 2.
  *   <li>primaryStarttoFlower1Staging, wedge down, primaryFlower1StagingtoFlower1Intake with the
  *       intake on, then flowerreturntoStart (the wedge goes up AUTO_PARK_WEDGE_UP_DELAY_MS after
@@ -94,7 +94,9 @@ public class PrimaryGardenTriple extends LinearOpMode {
     private static final double FLOWER_DWELL_MS = 1_500;
     /** The garden path is cut off after this long (ms), e.g. blocked by balls or the wall. */
     private static final double GARDEN_FOLLOW_TIMEOUT_MS = 3_500;
-    /** Garden path: it may finish over the last this fraction (0.05 of 49 in = 2.5 in). */
+    /** Stay at the end of the garden path this long (ms) with the intake still running. */
+    private static final double GARDEN_DWELL_MS = 500;
+    /** Garden path: it may finish over the last this fraction (0.05 of 51 in = 2.5 in). */
     private static final double GARDEN_PARAMETRIC_T = 0.05;
     /**
      * Stop waiting for the target this long (s) before the park timeout: about one launch (3.3 to
@@ -194,13 +196,14 @@ public class PrimaryGardenTriple extends LinearOpMode {
         );
     }
 
-    /** Into the garden with the intake on for the whole path, off when it ends, and back. */
+    /** Into the garden with the intake on, a dwell at the end still intaking, then back. */
     private Command gardenTrip() {
         return sequential(
                 instant(() -> step = "garden"),
                 collectIntake(),
                 followInto(primaryStarttoGarden(), "garden", "GARDEN_INTAKE_END",
                         GARDEN_FOLLOW_TIMEOUT_MS),
+                waitMs(GARDEN_DWELL_MS),
                 instant(() -> {
                     intakeOn = false;
                     step = "garden to start";
@@ -762,13 +765,13 @@ public class PrimaryGardenTriple extends LinearOpMode {
     }
 
     /**
-     * Poses from auto-paths/Primary-Garden-Path.pp.json (2026-12-23), in blue coordinates; for
+     * Poses from auto-paths/Primary-Garden-Path.pp.json (garden X 133.5 since 2027-01-02), in blue coordinates; for
      * red they are mirrored (pose()). The robot faces the drivers (heading 0) all the way.
      */
     private void buildPoses(boolean red) {
         primaryStart = pose(82.75, 134, 0, red);
-        primaryStarttoGarden = pose(132, 134, 0, red);
-        primaryGardentoStartStart = pose(132, 134, 0, red);
+        primaryStarttoGarden = pose(133.5, 134, 0, red);
+        primaryGardentoStartStart = pose(133.5, 134, 0, red);
         primaryGardentoStart = pose(82.75, 134, 0, red);
         primaryStarttoFlower1StagingStart = pose(82.75, 134, 0, red);
         primaryStarttoFlower1Staging = pose(118, 94.75, 0, red);
