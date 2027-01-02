@@ -52,7 +52,8 @@ import java.util.function.BooleanSupplier;
  * <ol>
  *   <li>Launch 1: the preloaded balls, before moving.
  *   <li>primaryStarttoGarden with the intake on for the whole path and GARDEN_DWELL_MS at its
- *       end, then intake off and primaryGardentoStart. The turret stays turned 90 deg right.
+ *       end, then primaryGardentoStart with the intake still on (off on arrival). The turret
+ *       stays turned 90 deg right.
  *   <li>Wait for the Limelight to see the target ({@link #waitForTarget(String)}), then launch 2.
  *   <li>primaryStarttoFlower1Staging, wedge down, primaryFlower1StagingtoFlower1Intake with the
  *       intake on, then flowerreturntoStart (the wedge goes up AUTO_PARK_WEDGE_UP_DELAY_MS after
@@ -201,7 +202,7 @@ public class PrimaryGardenTriple extends LinearOpMode {
         );
     }
 
-    /** Into the garden with the intake on, a dwell at the end still intaking, then back. */
+    /** Into the garden, a dwell, and back, with the intake on until the robot is at the start. */
     private Command gardenTrip() {
         return sequential(
                 instant(() -> step = "garden"),
@@ -209,12 +210,10 @@ public class PrimaryGardenTriple extends LinearOpMode {
                 followInto(primaryStarttoGarden(), "garden", "GARDEN_INTAKE_END",
                         GARDEN_FOLLOW_TIMEOUT_MS),
                 waitMs(GARDEN_DWELL_MS),
-                instant(() -> {
-                    intakeOn = false;
-                    step = "garden to start";
-                }),
+                instant(() -> step = "garden to start"),
                 follow(follower, primaryGardentoStart()),
-                waitForArrival(primaryGardentoStart, 1.5, 2.0)
+                waitForArrival(primaryGardentoStart, 1.5, 2.0),
+                instant(() -> intakeOn = false)
         );
     }
 
